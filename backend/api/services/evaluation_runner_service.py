@@ -9,7 +9,7 @@ from rag.models import (
 from api.services.retrieval_pipeline_service import retrieve
 from api.services.generation_service import generate_answer
 
-from api.services.evaluation_service import evaluate_query_result
+from api.services.failure_diagnosis_service import evaluate_query_result
 from api.services.evaluation_persistence_service import (
     persist_evaluation_metrics,
 )
