@@ -1,32 +1,237 @@
-Phase 1: Finish retrieval engine
-Phase 2: Finish the RAG pipeline
-Phase 3: Make storage production-worthy
-Phase 4: Evaluation
+Phase-by-phase progress
 
-3.1 Fix migration state
-3.2 Add pgvector index
-3.3 Improve database indexes
-3.4 Make document ingestion robust
-3.5 Separate ingestion from request handling
-3.6 Storage architecture cleanup
+Phase 0: Foundation and Architecture
+Complete
+100%
 
-PHASE 4
-Evaluation Engine
-    ↓
-4.1 Dataset management
-        ↓
-4.2 Evaluation runner
-        ↓
-4.3 Retrieval metrics
-        ↓
-4.4 Answer-quality metrics
-        ↓
-4.5 Failure diagnosis
-        ↓
-4.6 Experiment comparison
-        ↓
-4.7 Evaluation API
-        ↓
-4.8 Lab UI
-        ↓
-4.9 AI Insights
+Work:
+- Project architecture and repository setup.
+- Python virtual environment and dependency management.
+- Django backend and React/Vite frontend setup.
+- PostgreSQL database configuration.
+- Git and project structure.
+- Environment variables and application configuration.
+Status: Foundation is established.
+
+
+Phase 1: Full-Stack Application
+Core complete
+85%
+
+Work:
+- React frontend and Django REST backend.
+- Authentication and protected routes.
+- Google OAuth and JWT authentication.
+- Chat interface and navigation.
+- Documents page.
+- Lab page.
+- Settings page.
+- Frontend-backend integration.
+Remaining:
+- Complete the functional Documents and Lab interfaces.
+- Connect the remaining application features to their APIs.
+- Finish application-level error and loading states.
+
+
+Phase 2: Document Processing
+Core complete
+90%
+
+Work:
+- TXT and Markdown document upload.
+- Text extraction.
+- Content hashing.
+- Duplicate detection.
+- Document versioning.
+- Configurable chunking foundation.
+- Chunk metadata and offsets.
+- Asynchronous ingestion.
+- Processing status tracking.
+- Document deletion.
+Remaining:
+- More robust extraction and error handling.
+- More comprehensive ingestion tests.
+- Additional document formats only when included in the planned scope.
+
+
+Phase 3: Embeddings, Vector Database and Retrieval
+Core complete
+95%
+
+Work:
+- Sentence Transformers.
+- all-MiniLM-L6-v2 embeddings.
+- 384-dimensional embeddings.
+- PostgreSQL with pgvector.
+- HNSW indexing.
+- Semantic retrieval.
+- BM25 lexical retrieval.
+- Hybrid retrieval using Reciprocal Rank Fusion.
+- Cross-encoder reranking.
+- Retrieval pipeline integration.
+Remaining:
+- More systematic retrieval benchmarking.
+- Parameter tuning.
+- Broader retrieval test coverage.
+- More detailed performance measurements.
+
+
+Phase 4: Evaluation Engine
+In progress
+~56%
+
+This is our current phase.
+Subphase	Work	Status
+4.1	Dataset management	Done
+4.2	Evaluation runner	Done
+4.3	Retrieval metrics	Done
+4.4	Answer-quality metrics	Core done
+4.5	Failure diagnosis	Basic validation passed
+4.6	Experiment comparison	Next
+4.7	Evaluation API	Pending
+4.8	Lab UI	Pending
+4.9	AI Insights	Pending
+
+Implemented metrics:
+
+Retrieval:
+- Recall@K
+- Precision@K
+- Hit Rate@K
+- MRR
+- nDCG@K
+Answer quality:
+- Exact Match
+- Token F1
+- Answer Relevance
+- Answer Correctness
+Failure diagnosis:
+- Retrieval Failure
+- Generation Failure
+- Evaluation Incomplete
+- No Major Failure
+Our latest controlled evaluation successfully persisted nine metrics and a diagnosis. The remaining failure branches still need dedicated tests.
+
+
+Phase 5: Retrieval Strategy Comparison
+Planned / partly folded into Phase 4.6
+ ~10%
+
+Work:
+- Compare semantic retrieval.
+- Compare lexical retrieval.
+- Compare hybrid retrieval.
+- Compare reranking enabled versus disabled.
+- Compare Recall@K, Precision@K, MRR and nDCG.
+- Identify the strongest retrieval configuration.
+Some of this work is now incorporated into Phase 4.6, so we should avoid implementing it twice.
+
+
+Phase 6: Experiment Runner and Management
+Planned
+ ~20%
+
+Work:
+- Save experiment configurations.
+- Run multiple configurations against the same dataset.
+- Store experiment results.
+- Track experiment history.
+- Reproduce previous runs.
+- Manage experiment status.
+- Compare different RAG configurations.
+The existing EvaluationRun and RunConfiguration models provide part of the foundation.
+
+
+Phase 7: Advanced Failure Analysis
+Partially implemented
+ ~30%
+
+Work:
+- Identify retrieval failures.
+- Identify generation failures.
+- Identify insufficient context.
+- Diagnose missing ground truth.
+- Identify ranking problems.
+- Explain why an answer failed.
+- Recommend possible improvements.
+The basic diagnosis engine already exists. Advanced diagnosis and actionable recommendations remain.
+
+
+Phase 8: Advanced Answer Evaluation
+Partially implemented
+ ~30%
+
+Work:
+- Improve answer correctness evaluation.
+- Improve relevance evaluation.
+- Faithfulness evaluation.
+- Context relevance.
+- Hallucination detection.
+- More reliable semantic evaluation.
+- Evaluation using reference answers and retrieved context.
+Important: our current faithfulness implementation is only a lexical-overlap signal. It is not yet rigorous claim-level faithfulness evaluation.
+
+
+Phase 9: Performance Evaluation
+Not started
+ 0%
+
+Work:
+- Retrieval latency.
+- Generation latency.
+- Total RAG response time.
+- Embedding generation time.
+- Throughput.
+- Resource consumption.
+- Performance comparison across configurations.
+- Identify performance bottlenecks.
+We already store retrieval latency, but the complete performance evaluation system remains.
+
+
+Phase 10: Lab Dashboard
+UI foundation exists
+ ~10%
+
+Work:
+- Overall project metrics.
+- Dataset overview.
+- Evaluation run history.
+- Retrieval performance charts.
+- Answer-quality charts.
+- Failure distribution.
+- Experiment comparisons.
+- Performance trends.
+- Configuration overview.
+The Lab page exists as a frontend structure, but the engineering dashboard and its data integrations remain.
+
+
+Phase 11: Reports, Regression Testing and CI
+Not started
+ 0%
+
+Work:
+- Evaluation reports.
+- Experiment comparison reports.
+- Exportable results.
+- Baseline performance tracking.
+- Regression detection.
+- Automated evaluation tests.
+- CI integration.
+- Detect performance degradation after code or configuration changes.
+
+
+Phase 12: Portfolio Release
+Not started
+ 0%
+
+Work:
+- Production deployment.
+- Environment configuration.
+- Database deployment.
+- Frontend and backend hosting.
+- Documentation.
+- Architecture diagrams.
+- Demo dataset.
+- Screenshots and demonstration video.
+- GitHub README.
+- Project presentation and portfolio preparation.

@@ -1,0 +1,216 @@
+RAGLab Backend Service Files – What They Do and Their Contribution
+
+These files form the service layer of RAGLab’s backend. Django views
+receive requests and delegate the actual RAG and evaluation logic to
+these services.
+
+1.  DOCUMENT PROCESSING AND INGESTION
+
+document_processor.py Purpose: Prepares uploaded document content so the
+RAG system can search it. - Extracts text from the uploaded file. -
+Splits text into smaller chunks. - Tracks chunk indexes and text
+positions. - Generates embeddings for each chunk. - Saves chunks and
+embeddings in PostgreSQL. Contribution: Converts raw documents into
+searchable knowledge.
+
+ingestion_service.py Purpose: Coordinates the document ingestion
+workflow. - Handles document creation and versioning. - Checks for
+duplicate content. - Initiates document processing. - Coordinates upload
+and processing status. Contribution: Connects document uploads to the
+processing pipeline. Note: The exact division of responsibilities
+between this file and document_processor.py depends on their current
+implementations.
+
+2.  EMBEDDING GENERATION
+
+embedding_service.py Purpose: Converts text into numerical
+representations called embeddings. Example: “Who was the father of
+Rama?” -> Embedding model -> [0.12, -0.45, 0.78, …] It uses
+all-MiniLM-L6-v2 through Sentence Transformers. It generates embeddings
+for document chunks, user questions, and text used in semantic answer
+evaluation. Contribution: Makes semantic search and meaning-based
+comparison possible.
+
+3.  RETRIEVAL SYSTEM
+
+retrieval_service.py Purpose: Performs semantic retrieval. - Generates
+an embedding for the question. - Compares it with stored chunk
+embeddings using cosine distance. - Sorts chunks by similarity and
+returns the top-K results. Contribution: Finds relevant information even
+when the question uses different wording from the document.
+
+lexical_retrieval_service.py Purpose: Performs keyword-based retrieval
+using BM25. - Tokenizes document chunks and the question. - Calculates
+BM25 scores. - Ranks chunks based on keyword matching. Contribution:
+Finds chunks containing important matching terms, including exact terms
+semantic retrieval might rank poorly.
+
+hybrid_retrieval_service.py Purpose: Combines semantic and lexical
+retrieval. - Gets results from both retrieval methods. - Combines their
+rankings using Reciprocal Rank Fusion (RRF). Contribution: Provides a
+strategy that benefits from both meaning-based and keyword-based search.
+
+reranking_service.py Purpose: Refines the order of retrieved chunks. -
+Takes initially retrieved chunks. - Compares the question and each chunk
+using a Cross-Encoder. - Assigns new relevance scores and sorts the
+chunks. Contribution: Attempts to place the most relevant chunks higher
+in the final context.
+
+retrieval_pipeline_service.py Purpose: Coordinates the retrieval
+process. - Selects semantic, lexical, or hybrid retrieval. - Passes
+parameters such as top_k. - Optionally applies reranking. - Returns the
+final retrieved chunks. Contribution: Provides one common interface for
+different retrieval strategies. This is important for experiments
+because configurations can be compared without rewriting the rest of the
+RAG system.
+
+4.  ANSWER GENERATION AND RAG EXECUTION
+
+generation_service.py Purpose: Communicates with the local Ollama
+language model, currently qwen3.5:4b. - Receives the question and
+retrieved chunks. - Builds a prompt containing the retrieved context. -
+Sends the prompt to Ollama. - Receives and returns the generated answer.
+Contribution: Turns retrieved information into a natural-language
+answer.
+
+rag_service.py Purpose: Connects retrieval and generation into one
+complete RAG operation. - Calls the retrieval pipeline. - Passes
+retrieved chunks to the generation service. - Collects the answer and
+its sources. - Returns the complete RAG response. Contribution: Main
+entry point for executing the RAG system. In simple terms:
+retrieval_pipeline_service.py finds the information;
+generation_service.py generates the answer; rag_service.py connects both
+and delivers the response.
+
+5.  EVALUATION ENGINE
+
+answer_metrics_service.py Purpose: Measures the quality of generated
+answers. Current metrics: - Exact Match: Whether the answer matches the
+reference exactly. - Token F1: Overlap between expected and generated
+answer tokens. - Answer Relevance: Semantic relationship between
+question and answer. - Answer Correctness: Semantic similarity between
+expected and generated answers. - Faithfulness: Currently a basic
+lexical-overlap signal. Contribution: Helps assess whether the generated
+answer is useful and resembles the expected answer. Limitation: Semantic
+similarity and lexical overlap are signals, not proof of factual
+correctness. The current faithfulness calculation is not rigorous
+claim-level faithfulness.
+
+retrieval_metrics_service.py Purpose: Measures whether retrieval found
+the right document chunks. Current metrics: - Recall@K: How many
+relevant chunks were retrieved. - Precision@K: How many retrieved chunks
+were relevant. - Hit Rate@K: Whether at least one relevant chunk was
+retrieved. - MRR: How high the first relevant chunk appears in the
+ranking. - nDCG@K: Ranking quality considering relevance and position.
+Contribution: Helps determine whether retrieval is finding the
+information it should.
+
+evaluation_runner_service.py Purpose: Executes an entire evaluation
+run. 1. Loads the evaluation dataset. 2. Processes each evaluation
+question. 3. Executes retrieval using the selected configuration. 4.
+Generates an answer. 5. Saves retrieved passages and query results. 6.
+Calculates evaluation metrics. 7. Runs failure diagnosis. 8. Persists
+results. 9. Marks the evaluation run completed or failed. Contribution:
+Automates evaluation across a dataset and turns metric calculations into
+repeatable experiments.
+
+evaluation_persistence_service.py Purpose: Saves calculated evaluation
+metrics in the database. - Receives metric values from the evaluation
+process. - Stores them as MetricResult records associated with an
+evaluation run. Contribution: Preserves results so they can be
+displayed, analyzed, and compared across runs.
+
+6.  FAILURE DIAGNOSIS
+
+failure_diagnosis_service.py Purpose: Examines retrieval and answer
+metrics to classify potential failures. Current rule-based cases: - No
+relevant passage retrieved: retrieval failure. - Relevant passages
+retrieved, but the answer has low semantic correctness and reasonable
+relevance: generation failure. - Ground-truth relevance annotations
+unavailable: evaluation incomplete. - No major failure detected by
+current rules: no major failure. Contribution: Goes beyond reporting
+numbers and attempts to explain what went wrong. Limitation: Diagnosis
+is currently rule-based, not an intelligent root-cause analysis system.
+
+failure_diagnosis_persistence_service.py Purpose: Saves diagnosis in the
+database. - Receives the diagnosis for a QueryResult. - Creates or
+updates the corresponding FailureDiagnosis record. - Stores failure
+type, severity, and reason. Contribution: Preserves diagnostic
+information for the Lab dashboard.
+
+7.  HOW THE SERVICES CONNECT
+
+A. When a user uploads a document
+
+Document Upload | v ingestion_service.py Coordinates the upload workflow
+| v document_processor.py Extracts text and creates chunks | v
+embedding_service.py Generates vector embeddings | v PostgreSQL +
+pgvector Stores documents, chunks, and embeddings
+
+B. When a user asks a question
+
+User Question | v rag_service.py Coordinates the complete RAG request |
+v retrieval_pipeline_service.py Selects the retrieval strategy |
++——————-+——————-+ | | | v v v Semantic Lexical Hybrid retrieval
+retrieval retrieval | | | +——————-+——————-+ | v Optional reranking
+reranking_service.py | v generation_service.py Sends context and
+question to Ollama | v Answer + Sources
+
+C. When an evaluation is executed
+
+Evaluation Dataset (questions, expected answers, relevant passages) | v
+evaluation_runner_service.py Executes the evaluation cases |
++—————————–+ | | v v retrieval_metrics_service.py
+answer_metrics_service.py Measures retrieval quality Measures answer
+quality | | +————-+—————+ | v failure_diagnosis_service.py Identifies
+potential problems | +——-+——-+ | | v v evaluation_persistence
+failure_diagnosis_persistence _service.py _service.py Saves metrics
+Saves diagnosis | | +——-+——-+ | v Evaluation results in database
+
+8.  WHICH FILES ARE MOST IMPORTANT TO UNDERSTAND?
+
+9.  rag_service.py — Runs the complete RAG workflow.
+
+10. retrieval_pipeline_service.py — Controls retrieval strategies.
+
+11. document_processor.py — Prepares documents for RAG.
+
+12. embedding_service.py — Enables vector-based search.
+
+13. generation_service.py — Generates answers using the LLM.
+
+14. evaluation_runner_service.py — Runs complete evaluation experiments.
+
+15. retrieval_metrics_service.py — Measures retrieval quality.
+
+16. answer_metrics_service.py — Measures answer quality.
+
+17. failure_diagnosis_service.py — Identifies potential failures.
+
+18. RECOMMENDED LEARNING ORDER
+
+Step 1: Understand document ingestion - ingestion_service.py -
+document_processor.py - embedding_service.py
+
+Step 2: Understand RAG execution - rag_service.py -
+retrieval_pipeline_service.py - retrieval_service.py -
+lexical_retrieval_service.py - hybrid_retrieval_service.py -
+reranking_service.py - generation_service.py
+
+Step 3: Understand evaluation - evaluation_runner_service.py -
+retrieval_metrics_service.py - answer_metrics_service.py -
+failure_diagnosis_service.py - evaluation_persistence_service.py -
+failure_diagnosis_persistence_service.py
+
+FINAL PICTURE
+
+These are not 17 unrelated Python files. They are connected parts of one
+engineering system: - Ingestion prepares knowledge. - Embeddings
+represent that knowledge numerically. - Retrieval finds relevant
+information. - Reranking refines retrieved results. - Generation
+produces an answer. - Evaluation measures system performance. -
+Diagnosis identifies potential problems. - Persistence stores results
+for later analysis and comparison.
+
+Together, these services form the backend logic that makes RAGLab a RAG
+engineering and evaluation platform rather than just a chatbot.
