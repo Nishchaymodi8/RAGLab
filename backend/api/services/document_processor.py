@@ -2,7 +2,7 @@ from django.db import transaction, close_old_connections
 
 from rag.models import DocumentVersion, Chunk
 from api.services.embedding_service import generate_embeddings
-
+from django.contrib.postgres.search import SearchVector
 
 DEFAULT_CHUNK_SIZE = 500
 DEFAULT_CHUNK_OVERLAP = 50
@@ -97,6 +97,16 @@ def process_document_version(document_version, file_content):
         # Only write chunks after embeddings are successfully generated
         with transaction.atomic():
             Chunk.objects.bulk_create(chunk_objects)
+
+            Chunk.objects.filter(
+                document_version=document_version,
+                search_vector__isnull=True,
+            ).update(
+                search_vector=SearchVector(
+                    "text",
+                    config="simple",
+                )
+            )
 
             document_version.processing_status = "ready"
             document_version.save(

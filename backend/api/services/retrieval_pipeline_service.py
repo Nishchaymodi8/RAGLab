@@ -1,3 +1,4 @@
+
 from api.services.retrieval_service import retrieve_chunks
 from api.services.lexical_retrieval_service import retrieve_chunks_lexical
 from api.services.hybrid_retrieval_service import retrieve_chunks_hybrid
@@ -9,6 +10,7 @@ def retrieve(
     strategy="semantic",
     top_k=5,
     rerank=False,
+    lexical_engine="bm25",
 ):
     if strategy == "semantic":
         results = retrieve_chunks(
@@ -20,12 +22,14 @@ def retrieve(
         results = retrieve_chunks_lexical(
             query,
             top_k=top_k,
+            engine=lexical_engine,
         )
 
     elif strategy == "hybrid":
         results = retrieve_chunks_hybrid(
             query,
             top_k=top_k,
+            lexical_engine=lexical_engine,
         )
 
     else:

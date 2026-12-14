@@ -1,5 +1,7 @@
 from django.db import models
 from pgvector.django import VectorField,HnswIndex
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVectorField
 
 class Dataset(models.Model):
     name = models.CharField(max_length=200)
@@ -73,6 +75,7 @@ class DocumentVersion(models.Model):
         return f"{self.document.source_name} - {self.content_hash[:12]}"
 
 
+
 class Chunk(models.Model):
     document_version = models.ForeignKey(
         DocumentVersion,
@@ -84,9 +87,14 @@ class Chunk(models.Model):
     start_offset = models.PositiveIntegerField(null=True, blank=True)
     end_offset = models.PositiveIntegerField(null=True, blank=True)
     chunking_config = models.JSONField(default=dict)
+
+    # Semantic search
     embedding = VectorField(dimensions=384, null=True, blank=True)
+
+    # PostgreSQL Full-Text Search
+    search_vector = SearchVectorField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
-    
 
     class Meta:
         constraints = [
@@ -102,6 +110,10 @@ class Chunk(models.Model):
                 m=16,
                 ef_construction=64,
                 opclasses=["vector_cosine_ops"],
+            ),
+            GinIndex(
+                fields=["search_vector"],
+                name="chunk_search_vector_gin_idx",
             ),
         ]
 

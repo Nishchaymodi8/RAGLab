@@ -43,7 +43,11 @@ def reciprocal_rank_fusion(
     return ranked_results[:top_k]
 
 
-def retrieve_chunks_hybrid(query, top_k=5):
+def retrieve_chunks_hybrid(
+    query,
+    top_k=5,
+    lexical_engine="bm25",
+):
     semantic_results = retrieve_chunks(
         query,
         top_k=top_k,
@@ -52,6 +56,7 @@ def retrieve_chunks_hybrid(query, top_k=5):
     lexical_results = retrieve_chunks_lexical(
         query,
         top_k=top_k,
+        engine=lexical_engine,
     )
 
     return reciprocal_rank_fusion(

@@ -78,21 +78,21 @@ def calculate_recall_at_k(query_result, k):
 
 
 def calculate_precision_at_k(query_result, k):
-    retrieved_count = get_retrieved_count(
-        query_result,
-        k=k,
-    )
+    relevant_count = get_relevant_count(query_result.evaluation_case)
+
+    if relevant_count == 0:
+        return None
+
+    retrieved_count = get_retrieved_count(query_result, k=k)
 
     if retrieved_count == 0:
         return None
 
     relevant_retrieved_count = get_relevant_retrieved_count(
-        query_result,
-        k=k,
+        query_result, k=k
     )
 
     return relevant_retrieved_count / retrieved_count
-
 
 def calculate_hit_rate_at_k(query_result, k):
     relevant_count = get_relevant_count(
