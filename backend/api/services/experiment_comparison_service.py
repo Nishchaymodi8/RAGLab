@@ -1,6 +1,18 @@
 
 from rag.models import EvaluationRun
 
+import math
+METRIC_DIRECTIONS = {
+    "recall_at_k": "higher",
+    "precision_at_k": "higher",
+    "hit_rate_at_k": "higher",
+    "mrr": "higher",
+    "ndcg_at_k": "higher",
+    "exact_match": "higher",
+    "token_f1": "higher",
+    "answer_relevance": "higher",
+    "answer_correctness": "higher",
+}
 
 def compare_evaluation_runs(run_ids):
     if not isinstance(run_ids, (list, tuple)):
@@ -53,6 +65,27 @@ def compare_evaluation_runs(run_ids):
             "Evaluation runs must belong to the same dataset."
         )
 
+
+        # All runs must evaluate the same evaluation cases.
+    reference_case_ids = set(
+        runs[0].query_results.values_list(
+            "evaluation_case_id",
+            flat=True,
+        )
+    )
+
+    for run in runs[1:]:
+        current_case_ids = set(
+            run.query_results.values_list(
+                "evaluation_case_id",
+                flat=True,
+            )
+        )
+
+        if current_case_ids != reference_case_ids:
+            raise ValueError(
+                "Evaluation runs must contain the same evaluation cases."
+            )
     comparison_data = []
 
     for run in runs:
@@ -92,4 +125,87 @@ def compare_evaluation_runs(run_ids):
             "metrics": metrics,
         })
 
+    
+
     return comparison_data
+
+def analyze_metric_comparison(comparison_data):
+    if len(comparison_data) < 2:
+        raise ValueError(
+            "At least two evaluation runs are required."
+        )
+
+    metric_groups = {}
+
+    for run in comparison_data:
+        for metric in run["metrics"]:
+            key = (
+                metric["metric_name"],
+                metric["k"],
+            )
+
+            metric_groups.setdefault(key, {})[
+                run["run_id"]
+            ] = metric["value"]
+
+    analysis = []
+
+    for (metric_name, k), values in metric_groups.items():
+
+        direction = METRIC_DIRECTIONS.get(metric_name)
+
+        all_runs_present = (
+            len(values) == len(comparison_data)
+            and all(value is not None for value in values.values())
+        )
+
+        winner = None
+        difference = None
+        percentage_difference = None
+
+        if direction and all_runs_present:
+            best_value = (
+                max(values.values())
+                if direction == "higher"
+                else min(values.values())
+            )
+
+            winners = [
+                run_id
+                for run_id, value in values.items()
+                if math.isclose(
+                    value,
+                    best_value,
+                    rel_tol=1e-9,
+                    abs_tol=1e-12,
+                )
+            ]
+
+            winner = (
+                winners[0]
+                if len(winners) == 1
+                else "tie"
+            )
+
+            baseline = list(values.values())[0]
+            comparison_value = list(values.values())[1]
+
+            difference = comparison_value - baseline
+
+            if baseline != 0:
+                percentage_difference = (
+                    difference / abs(baseline)
+                ) * 100
+
+        analysis.append({
+            "metric_name": metric_name,
+            "k": k,
+            "direction": direction,
+            "values": values,
+            "difference": difference,
+            "percentage_difference": percentage_difference,
+            "winner": winner,
+            "comparison_complete": all_runs_present,
+        })
+
+    return analysis

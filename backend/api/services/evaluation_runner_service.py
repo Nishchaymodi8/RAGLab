@@ -31,9 +31,15 @@ def run_evaluation(evaluation_run):
         for case in cases:
             start_time = timezone.now()
 
-            rerank = evaluation_run.configuration.retrieval_params.get(
-                "rerank",
-                False,
+            retrieval_params = (
+                evaluation_run.configuration.retrieval_params or {}
+            )
+
+            rerank = retrieval_params.get("rerank", False)
+
+            lexical_engine = retrieval_params.get(
+                "lexical_engine",
+                "bm25",
             )
 
             retrieved_results = retrieve(
@@ -41,6 +47,7 @@ def run_evaluation(evaluation_run):
                 strategy=evaluation_run.configuration.strategy,
                 top_k=evaluation_run.configuration.top_k,
                 rerank=rerank,
+                lexical_engine=lexical_engine,
             )
 
             end_time = timezone.now()
