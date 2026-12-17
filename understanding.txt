@@ -1,0 +1,83 @@
+Think of RAGLab as a few layers connected together:
+React page → Django URL → API view → service logic → Django model → PostgreSQL
+
+For RAG questions, the path continues through retrieval and answer generation. For evaluations, the system records results and metrics so different configurations can be compared.
+
+Repository map
+RAGLab/
+├── backend/       Django API, data models, and RAG/evaluation logic
+├── frontend/      React pages and components
+├── docs/          Architecture and data-model notes
+├── handoffs/      Project phases, progress, and teammate notes
+├── requirements.txt
+├── .python-version
+└── .env.example
+
+The virtual environment, frontend dependencies, and build output are local/generated files; they aren’t application source.
+
+Frontend: what the user sees
+main.jsx starts React and the browser router.
+App.jsx loads the application router.
+AppRouter.jsx maps URLs to pages: login, chat, documents, Lab, and settings.
+ProtectedRoute.jsx keeps pages behind login. It checks for a locally stored access token; the backend still has to validate that token for protected API requests.
+pages/ contains complete screens. components/ contains reusable pieces such as the navbar, footer, and chat input. CSS files style those screens and components.
+api.js is intended to centralize API requests and attach the JWT. Some pages currently make their own fetch calls instead.
+auth.js has helpers for reading/removing tokens.
+For example, the Documents page is Documents.jsx. It displays documents, uploads files, polls processing status, and requests deletion. The Lab page is Lab.jsx; it currently has the layout and placeholders for future run results.
+
+Backend: settings, routes, and request handling
+manage.py is Django’s command-line entry point.
+settings.py configures installed apps, PostgreSQL, JWT authentication, CORS, and environment variables.
+config/urls.py sends /api/ requests into the API and RAG URL configurations.
+api/urls.py defines health, authentication, documents, retrieval, RAG, datasets, and evaluation-case routes.
+api/views.py handles HTTP requests: validates input, calls services, and returns responses.
+serializers.py translates and validates data moving between Django models and JSON.
+The separate rag/urls.py and rag/views.py currently provide dataset list/detail operations. Dataset routes also appear in api/urls.py, so route ownership is split between the two apps.
+A Google login goes from the Google component in the frontend to /api/auth/google/. Django verifies the Google credential and returns JWT access and refresh tokens. The frontend stores those tokens and uses the access token for protected requests.
+
+Data: what PostgreSQL stores
+The main data models are in rag/models.py:
+
+Document → DocumentVersion → Chunk: a source file, each version of its content, and the passages that retrieval searches.
+Chunk: text plus position/configuration metadata, an embedding vector, and a PostgreSQL full-text search value.
+Dataset → EvaluationCase: a benchmark collection and its questions. Cases can be linked to relevant chunks.
+RunConfiguration → EvaluationRun: the settings used and an evaluation executed with those settings.
+EvaluationRun → QueryResult → RetrievedPassage: the answer/retrieval outcome for each case and the passages returned.
+MetricResult stores calculated scores; FailureDiagnosis stores the system’s diagnosis for a query result.
+The files in rag/migrations/ describe how that database schema changes over time. Treat migrations as important history, not disposable generated files.
+
+Services: where the RAG logic lives
+Views should mainly handle web requests. The actual work is organized into api/services/:
+
+Ingestion: ingestion_service.py starts background processing; document_processor.py extracts text, splits it into chunks, generates embeddings, and stores them.
+Embeddings: embedding_service.py uses Sentence Transformers to turn text into vectors.
+Retrieval: retrieval_service.py does semantic/vector search; lexical_retrieval_service.py does keyword search; hybrid_retrieval_service.py combines rankings; reranking_service.py can refine the ranking.
+Pipeline and answer: retrieval_pipeline_service.py selects a retrieval strategy. rag_service.py connects retrieval to generation_service.py, which calls the local Ollama model and returns an answer with sources.
+Evaluation: evaluation_runner_service.py runs questions through the pipeline. retrieval_metrics_service.py and answer_metrics_service.py calculate scores. Persistence and failure-diagnosis services save those results. experiment_comparison_service.py compares completed runs.
+Two important data flows
+Uploading a document
+Documents page
+  → authenticated POST /api/documents/
+  → Django checks file type and content hash
+  → creates a document/version
+  → background ingestion extracts and chunks text
+  → embeddings and search data are stored with chunks
+  → status becomes ready or failed
+
+Asking a question
+Chat page
+  → authenticated POST /api/rag/
+  → rag_service chooses retrieval pipeline
+  → semantic, lexical, or hybrid search
+  → optional reranking
+  → Ollama generates an answer from the retrieved context
+  → response includes answer and source passages
+
+Evaluations use the same retrieval/generation pieces, but run them over many benchmark questions and store metrics for later analysis.
+
+A good order to learn the code
+Read the routes and page flow: AppRouter.jsx and api/urls.py.
+Follow one upload from Documents.jsx through the document API and document_processor.py.
+Follow one chat question through rag_service.py and retrieval_pipeline_service.py.
+Then learn the evaluation runner and metric services.
+One caveat: DATA_MODEL.md is a useful overview, but some names differ from the current models. When documentation and implementation disagree, check the actual models, routes, and tests.
