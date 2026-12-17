@@ -18,10 +18,13 @@ def compare_evaluation_runs(run_ids):
     if not isinstance(run_ids, (list, tuple)):
         raise ValueError("run_ids must be a list of evaluation run IDs.")
 
-    run_ids = list(dict.fromkeys(run_ids))
-
     if len(run_ids) < 2:
         raise ValueError("At least two evaluation runs are required.")
+
+    if len(run_ids) != len(set(run_ids)):
+        raise ValueError("Duplicate evaluation run IDs are not allowed.")
+
+    run_ids = list(run_ids)
 
     runs = list(
         EvaluationRun.objects

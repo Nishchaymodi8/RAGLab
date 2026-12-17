@@ -6,9 +6,16 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from rag.models import Document, DocumentVersion
 
-from rag.models import Dataset, EvaluationCase
-
-
+from rag.models import (
+    Dataset,
+    EvaluationCase,
+    RunConfiguration,
+    EvaluationRun,
+    QueryResult,
+    MetricResult,
+    RetrievedPassage,
+    FailureDiagnosis,
+)
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -175,3 +182,124 @@ class EvaluationCaseSerializer(serializers.ModelSerializer):
             "answer_expected",
             "created_at",
         ]
+
+
+class RunConfigurationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RunConfiguration
+        fields = [
+            "id",
+            "strategy",
+            "chunk_size",
+            "chunk_overlap",
+            "top_k",
+            "embedding_model",
+            "embedding_model_version",
+            "retrieval_params",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class MetricResultSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MetricResult
+        fields = [
+            "id",
+            "metric_name",
+            "k",
+            "value",
+        ]
+
+
+class FailureDiagnosisSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FailureDiagnosis
+        fields = [
+            "failure_type",
+            "severity",
+            "reason",
+            "created_at",
+        ]
+
+
+class RetrievedPassageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RetrievedPassage
+        fields = [
+            "id",
+            "chunk",
+            "rank",
+            "score",
+            "relevance_label",
+        ]
+
+
+class QueryResultSerializer(serializers.ModelSerializer):
+    retrieved_passages = RetrievedPassageSerializer(
+        many=True,
+        read_only=True,
+    )
+    failure_diagnosis = FailureDiagnosisSerializer(
+        read_only=True,
+    )
+
+    class Meta:
+        model = QueryResult
+        fields = [
+            "id",
+            "evaluation_case",
+            "retrieval_latency_ms",
+            "generated_answer",
+            "retrieved_count",
+            "error",
+            "retrieved_passages",
+            "failure_diagnosis",
+            "created_at",
+        ]
+
+
+class EvaluationRunSerializer(serializers.ModelSerializer):
+    configuration = RunConfigurationSerializer(read_only=True)
+    configuration_id = serializers.PrimaryKeyRelatedField(
+        queryset=RunConfiguration.objects.all(),
+        source="configuration",
+        write_only=True,
+    )
+
+    query_results = QueryResultSerializer(
+        many=True,
+        read_only=True,
+    )
+
+    metrics = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EvaluationRun
+        fields = [
+            "id",
+            "dataset",
+            "configuration",
+            "configuration_id",
+            "status",
+            "started_at",
+            "completed_at",
+            "created_at",
+            "metrics",
+            "query_results",
+        ]
+        read_only_fields = [
+            "id",
+            "status",
+            "started_at",
+            "completed_at",
+            "created_at",
+            "metrics",
+            "query_results",
+        ]
+
+    def get_metrics(self, obj):
+        return MetricResultSerializer(
+            obj.metric_results.all(),
+            many=True,
+        ).data

@@ -4,7 +4,15 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
-from .serializers import RegisterSerializer, LoginSerializer, DocumentSerializer ,DatasetSerializer , EvaluationCaseSerializer
+from .serializers import (
+    RegisterSerializer,
+    LoginSerializer,
+    DocumentSerializer,
+    DatasetSerializer,
+    EvaluationCaseSerializer,
+    RunConfigurationSerializer,
+    EvaluationRunSerializer,
+)
 from rest_framework.permissions import IsAuthenticated,AllowAny
 import os
 from django.contrib.auth.models import User
@@ -21,9 +29,20 @@ from rest_framework.decorators import api_view, permission_classes
 from api.services.rag_service import run_rag
 from rest_framework.exceptions import NotFound
 from django.shortcuts import render, get_object_or_404
-from rag.models import Dataset, EvaluationCase
-
-
+from rag.models import (
+    Dataset,
+    Document,
+    DocumentVersion,
+    EvaluationCase,
+    RunConfiguration,
+    EvaluationRun,
+)
+from api.services.evaluation_runner_service import run_evaluation
+from api.services.experiment_comparison_service import (
+    compare_evaluation_runs,
+    analyze_metric_comparison,
+)
+from rest_framework.generics import RetrieveAPIView
 
 
 def health_check(request):
@@ -420,3 +439,157 @@ class EvaluationCaseListCreateView(APIView):
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST,
         )
+
+
+class RunConfigurationListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        configurations = RunConfiguration.objects.order_by("-created_at")
+
+        serializer = RunConfigurationSerializer(
+            configurations,
+            many=True,
+        )
+
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = RunConfigurationSerializer(
+            data=request.data
+        )
+
+        if serializer.is_valid():
+            configuration = serializer.save()
+
+            return Response(
+                RunConfigurationSerializer(configuration).data,
+                status=status.HTTP_201_CREATED,
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+class EvaluationRunListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        runs = (
+            EvaluationRun.objects
+            .select_related("dataset", "configuration")
+            .prefetch_related("metric_results", "query_results")
+            .order_by("-created_at")
+        )
+
+        serializer = EvaluationRunSerializer(
+            runs,
+            many=True,
+        )
+
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = EvaluationRunSerializer(
+            data=request.data
+        )
+
+        if serializer.is_valid():
+            evaluation_run = serializer.save()
+
+            return Response(
+                EvaluationRunSerializer(evaluation_run).data,
+                status=status.HTTP_201_CREATED,
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+class EvaluationRunDetailView(RetrieveAPIView):
+    queryset = (
+        EvaluationRun.objects
+        .select_related(
+            "dataset",
+            "configuration",
+        )
+        .prefetch_related(
+            "metric_results",
+            "query_results",
+            "query_results__retrieved_passages",
+        )
+    )
+
+    serializer_class = EvaluationRunSerializer
+class EvaluationRunExecuteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        evaluation_run = get_object_or_404(
+            EvaluationRun,
+            pk=pk,
+        )
+
+        if evaluation_run.status == "running":
+            return Response(
+                {"detail": "Evaluation is already running."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        if evaluation_run.status == "completed":
+            return Response(
+                {"detail": "Evaluation has already completed."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        try:
+            evaluation_run = run_evaluation(evaluation_run)
+
+            return Response(
+                EvaluationRunSerializer(evaluation_run).data,
+                status=status.HTTP_200_OK,
+            )
+
+        except Exception as error:
+            evaluation_run.refresh_from_db()
+
+            return Response(
+                {
+                    "detail": "Evaluation execution failed.",
+                    "error": str(error),
+                    "run": EvaluationRunSerializer(evaluation_run).data,
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+class EvaluationComparisonView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        run_ids = request.data.get("run_ids")
+
+        if not isinstance(run_ids, list):
+            return Response(
+                {"detail": "run_ids must be a list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            comparison_data = compare_evaluation_runs(run_ids)
+            analysis = analyze_metric_comparison(comparison_data)
+
+            return Response(
+                {
+                    "runs": comparison_data,
+                    "analysis": analysis,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        except ValueError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )

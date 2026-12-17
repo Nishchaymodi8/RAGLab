@@ -37,5 +37,30 @@ urlpatterns = [
     EvaluationCaseListCreateView.as_view(),
     name="evaluation-cases",
 ),
-
+path(
+    "evaluation-configurations/",
+    RunConfigurationListCreateView.as_view(),
+    name="evaluation-configurations",
+),
+path(
+    "evaluation-runs/",
+    EvaluationRunListCreateView.as_view(),
+    name="evaluation-runs",
+),
+path(
+    "evaluation-runs/<int:pk>/execute/",
+    EvaluationRunExecuteView.as_view(),
+    name="evaluation-run-execute",
+),
+path(
+    "evaluation-runs/<int:pk>/",
+    EvaluationRunDetailView.as_view(),
+    name="evaluation-run-detail",
+),
+path(
+    "evaluation-comparisons/",
+    EvaluationComparisonView.as_view(),
+    name="evaluation-comparisons",
+),
 ]
+
