@@ -62,5 +62,10 @@ path(
     EvaluationComparisonView.as_view(),
     name="evaluation-comparisons",
 ),
+path(
+    "test-lab/",
+    TestLabView.as_view(),
+    name="test-lab",
+),
 ]
 

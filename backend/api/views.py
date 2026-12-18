@@ -43,7 +43,7 @@ from api.services.experiment_comparison_service import (
     analyze_metric_comparison,
 )
 from rest_framework.generics import RetrieveAPIView
-
+from api.services.test_lab_service import run_single_test
 
 def health_check(request):
     return JsonResponse({
@@ -592,4 +592,78 @@ class EvaluationComparisonView(APIView):
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class TestLabView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        question = request.data.get("question", "").strip()
+        evaluation_case_id = request.data.get(
+            "evaluation_case_id"
+        )
+        top_k = request.data.get("top_k", 5)
+
+        evaluation_case = None
+        expected_answer = ""
+
+        # Validate dataset evaluation case if supplied
+        if evaluation_case_id is not None:
+            try:
+                evaluation_case = EvaluationCase.objects.get(
+                    pk=evaluation_case_id
+                )
+            except (EvaluationCase.DoesNotExist, ValueError):
+                return Response(
+                    {"detail": "Evaluation case not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            question = evaluation_case.question
+            expected_answer = evaluation_case.expected_answer
+
+        if not question:
+            return Response(
+                {"detail": "Question is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            top_k = int(top_k)
+
+            if top_k < 1 or top_k > 50:
+                raise ValueError
+
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "top_k must be between 1 and 50."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            result = run_single_test(
+                question=question,
+                expected_answer=expected_answer,
+                top_k=top_k,
+                evaluation_case=evaluation_case,
+            )
+
+            result["evaluation_case_id"] = (
+                evaluation_case.id
+                if evaluation_case else None
+            )
+
+            return Response(
+                result,
+                status=status.HTTP_200_OK,
+            )
+
+        except Exception as error:
+            return Response(
+                {
+                    "detail": "Test Lab execution failed.",
+                    "error": str(error),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
