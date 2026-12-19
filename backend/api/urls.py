@@ -63,9 +63,19 @@ path(
     name="evaluation-comparisons",
 ),
 path(
+    "ai-insights/",
+    AIInsightsView.as_view(),
+    name="ai-insights",
+),
+path(
     "test-lab/",
     TestLabView.as_view(),
     name="test-lab",
+),
+path(
+    "documents/<int:pk>/chunks/",
+    DocumentChunkListView.as_view(),
+    name="document-chunks",
 ),
 ]
 

@@ -10,6 +10,7 @@ const labTabs = [
   { id: "test", label: "Test Lab" },
   { id: "dataset", label: "Dataset Evaluation" },
   { id: "experiments", label: "Experiments" },
+  { id: "insights", label: "AI Insights" },
 ];
 
 function Lab() {
@@ -36,6 +37,10 @@ function Lab() {
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const [comparisonError, setComparisonError] = useState("");
   const [experimentSearch, setExperimentSearch] = useState("");
+  const [selectedInsightRuns, setSelectedInsightRuns] = useState([]);
+  const [insights, setInsights] = useState(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState("");
 
   useEffect(() => {
     const fetchLabData = async () => {
@@ -1564,7 +1569,325 @@ const renderExperiments = () => (
     </div>
   </section>
 );
+const handleGenerateInsights = async () => {
+  if (selectedInsightRuns.length === 0) {
+    setInsightsError("Select at least one completed evaluation run.");
+    return;
+  }
 
+  try {
+    setInsightsLoading(true);
+    setInsightsError("");
+    setInsights(null);
+
+    const response = await authenticatedFetch("/ai-insights/", {
+      method: "POST",
+      body: JSON.stringify({
+        run_ids: selectedInsightRuns,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+  console.error("AI Insights API Error:", data);
+  throw new Error(data.error || data.detail || "Unable to generate AI insights.");
+}
+
+    setInsights(data.insights);
+  } catch (err) {
+    setInsightsError(
+      err.message || "AI Insights generation failed."
+    );
+  } finally {
+    setInsightsLoading(false);
+  }
+};
+
+
+const renderAIInsights = () => (
+  <section className="ai-insights-workspace">
+    <div className="ai-insights-heading">
+      <div>
+        <p className="lab-eyebrow">INTELLIGENCE & ANALYSIS</p>
+        <h1>AI Insights</h1>
+        <p>
+          Understand evaluation performance, identify weaknesses,
+          and discover opportunities to improve your RAG pipeline.
+        </p>
+      </div>
+
+      <div className="ai-insights-indicator">
+        <span className="lab-status-dot" />
+        AI Analysis Engine
+      </div>
+    </div>
+
+    <div className="ai-insights-layout">
+      <div className="ai-insights-input">
+        <div className="ai-insights-section-heading">
+          <span className="lab-section-label">01 / INPUT</span>
+          <h2>Choose evaluation runs</h2>
+          <p>
+            Select one run for performance analysis or multiple
+            runs for comparative insights.
+          </p>
+        </div>
+
+        <div className="ai-insights-run-list">
+          {loading ? (
+            <div className="lab-empty-state">
+              Loading evaluation runs...
+            </div>
+          ) : completedRuns.length === 0 ? (
+            <div className="lab-empty-state">
+              No completed evaluation runs available.
+            </div>
+          ) : (
+            completedRuns.map((run) => {
+              const dataset = datasets.find(
+                (item) => item.id === run.dataset
+              );
+
+              const selected = selectedInsightRuns.includes(run.id);
+
+              return (
+                <label
+                  key={run.id}
+                  className={`ai-insights-run ${
+                    selected ? "selected" : ""
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={() => {
+                      setSelectedInsightRuns((previous) =>
+                        previous.includes(run.id)
+                          ? previous.filter((id) => id !== run.id)
+                          : [...previous, run.id]
+                      );
+
+                      setInsights(null);
+                      setInsightsError("");
+                    }}
+                  />
+
+                  <span className="ai-insights-run-check">
+                    {selected ? "✓" : ""}
+                  </span>
+
+                  <div className="ai-insights-run-details">
+                    <strong>Run #{run.id}</strong>
+                    <span>
+                      {run.configuration?.strategy || "Unknown strategy"}
+                      {" · "}
+                      {dataset?.name || `Dataset #${run.dataset}`}
+                    </span>
+                  </div>
+
+                  <span className="ai-insights-run-status">
+                    Completed
+                  </span>
+                </label>
+              );
+            })
+          )}
+        </div>
+
+        <div className="ai-insights-selection-footer">
+          <span>{selectedInsightRuns.length} runs selected</span>
+
+          <button
+            type="button"
+            className="lab-text-button"
+            onClick={() => {
+              setSelectedInsightRuns([]);
+              setInsights(null);
+              setInsightsError("");
+            }}
+            disabled={selectedInsightRuns.length === 0 || insightsLoading}
+          >
+            Clear selection
+          </button>
+        </div>
+
+        {insightsError && (
+          <div className="lab-error">
+            <span>!</span>
+            {insightsError}
+          </div>
+        )}
+
+        <button
+          className="lab-primary-button ai-insights-generate"
+          onClick={handleGenerateInsights}
+          disabled={
+            selectedInsightRuns.length === 0 ||
+            insightsLoading ||
+            loading
+          }
+        >
+          {insightsLoading
+            ? "Analyzing evaluation data..."
+            : "Generate AI Insights ↗"}
+        </button>
+      </div>
+
+      <aside className="ai-insights-overview">
+        <span className="lab-section-label">02 / ANALYSIS SCOPE</span>
+        <h2>What AI will analyze</h2>
+        <p>
+          The report is generated from your saved evaluation
+          results and diagnosis records.
+        </p>
+
+        <div className="ai-insights-scope-item">
+          <span>01</span>
+          <div>
+            <strong>Performance Analysis</strong>
+            <p>Interpretation of recorded evaluation metrics.</p>
+          </div>
+        </div>
+
+        <div className="ai-insights-scope-item">
+          <span>02</span>
+          <div>
+            <strong>Failure Analysis</strong>
+            <p>Patterns and impact of diagnosed failures.</p>
+          </div>
+        </div>
+
+        <div className="ai-insights-scope-item">
+          <span>03</span>
+          <div>
+            <strong>Experiment Insights</strong>
+            <p>Comparisons between selected evaluation runs.</p>
+          </div>
+        </div>
+
+        <div className="ai-insights-scope-item">
+          <span>04</span>
+          <div>
+            <strong>Recommendations</strong>
+            <p>Evidence-based suggestions for improvement.</p>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    {insightsLoading && (
+      <div className="lab-panel ai-insights-loading">
+        <div className="lab-test-loader" />
+        <h3>Analyzing your RAG evaluation data</h3>
+        <p>
+          AI is interpreting metrics, identifying failure patterns
+          and preparing recommendations.
+        </p>
+      </div>
+    )}
+
+    
+{insights && (
+  <div className="ai-insights-report">
+    <div className="ai-insights-report-header">
+      <div>
+        <span className="lab-section-label">GENERATED REPORT</span>
+        <h2>Evaluation Insights</h2>
+        <p>{insights.summary}</p>
+      </div>
+      <span className="ai-insights-report-status">Analysis complete</span>
+    </div>
+
+    <div className="ai-insights-report-grid">
+      <section className="ai-insights-report-card">
+        <span className="lab-section-label">01 / PERFORMANCE</span>
+        <h3>Performance Analysis</h3>
+
+        {insights.performance_analysis?.length ? (
+          insights.performance_analysis.map((item, index) => (
+            <article key={index} className="ai-insights-report-item">
+              <h4>{item.title}</h4>
+              <p>{item.observation}</p>
+              <div className="ai-insights-interpretation">
+                <strong>Interpretation</strong>
+                <p>{item.interpretation}</p>
+              </div>
+            </article>
+          ))
+        ) : (
+          <p className="ai-insights-empty">No performance analysis available.</p>
+        )}
+      </section>
+
+      <section className="ai-insights-report-card">
+        <span className="lab-section-label">02 / DIAGNOSIS</span>
+        <h3>Failure Analysis</h3>
+
+        {insights.failure_analysis?.length ? (
+          insights.failure_analysis.map((item, index) => (
+            <article key={index} className="ai-insights-report-item">
+              <h4>{item.failure_type?.replaceAll("_", " ")}</h4>
+              <p>{item.observation}</p>
+              <div className="ai-insights-interpretation">
+                <strong>Impact</strong>
+                <p>{item.impact}</p>
+              </div>
+            </article>
+          ))
+        ) : (
+          <p className="ai-insights-empty">No failure analysis available.</p>
+        )}
+      </section>
+
+      <section className="ai-insights-report-card">
+        <span className="lab-section-label">03 / COMPARISON</span>
+        <h3>Experiment Insights</h3>
+
+        {insights.experiment_insights?.length ? (
+          insights.experiment_insights.map((item, index) => (
+            <article key={index} className="ai-insights-report-item">
+              <h4>{item.title}</h4>
+              <p>{item.observation}</p>
+              <div className="ai-insights-interpretation">
+                <strong>Interpretation</strong>
+                <p>{item.interpretation}</p>
+              </div>
+            </article>
+          ))
+        ) : (
+          <p className="ai-insights-empty">
+            No experiment comparison insights available.
+          </p>
+        )}
+      </section>
+
+      <section className="ai-insights-report-card">
+        <span className="lab-section-label">04 / NEXT STEPS</span>
+        <h3>Recommendations</h3>
+
+        {insights.recommendations?.length ? (
+          insights.recommendations.map((item, index) => (
+            <article key={index} className="ai-insights-recommendation">
+              <div className="ai-insights-recommendation-heading">
+                <h4>{item.title}</h4>
+                <span className={`ai-insights-priority ${item.priority}`}>
+                  {item.priority}
+                </span>
+              </div>
+              <p>{item.reason}</p>
+            </article>
+          ))
+        ) : (
+          <p className="ai-insights-empty">No recommendations available.</p>
+        )}
+      </section>
+    </div>
+  </div>
+)}
+
+  </section>
+);
 
 
   return (
@@ -1597,6 +1920,7 @@ const renderExperiments = () => (
         {activeTab === "test" && renderTestLab()}
         {activeTab === "dataset" && renderDatasetEvaluation()}
         {activeTab === "experiments" && renderExperiments()}
+        {activeTab === "insights" && renderAIInsights()}
 
 
       </main>

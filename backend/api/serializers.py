@@ -4,7 +4,7 @@ from rest_framework import serializers
 from django.contrib.auth import authenticate
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
-from rag.models import Document, DocumentVersion
+from rag.models import Document, DocumentVersion,Chunk
 
 from rag.models import (
     Dataset,
@@ -258,6 +258,72 @@ class QueryResultSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
+
+
+class DocumentSerializer(serializers.ModelSerializer):
+    status = serializers.SerializerMethodField()
+    version = serializers.SerializerMethodField()
+    chunks = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Document
+        fields = [
+            "id",
+            "source_name",
+            "source_type",
+            "source_uri",
+            "status",
+            "version",
+            "chunks",
+            "created_at",
+        ]
+
+        read_only_fields = fields
+
+    def get_latest_version(self, obj):
+        return obj.versions.order_by("-created_at").first()
+
+    def get_status(self, obj):
+        latest_version = self.get_latest_version(obj)
+        return latest_version.processing_status if latest_version else "pending"
+
+    def get_version(self, obj):
+        return obj.versions.count()
+
+    def get_chunks(self, obj):
+        latest_version = self.get_latest_version(obj)
+        return latest_version.chunks.count() if latest_version else 0
+
+
+class DocumentVersionSerializer(serializers.ModelSerializer):
+    chunk_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DocumentVersion
+        fields = [
+            "id",
+            "content_hash",
+            "processing_status",
+            "chunk_count",
+            "created_at",
+        ]
+
+    def get_chunk_count(self, obj):
+        return obj.chunks.count()
+
+
+class ChunkSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Chunk
+        fields = [
+            "id",
+            "chunk_index",
+            "text",
+            "start_offset",
+            "end_offset",
+            "chunking_config",
+            "created_at",
+        ]
 
 class EvaluationRunSerializer(serializers.ModelSerializer):
     configuration = RunConfigurationSerializer(read_only=True)

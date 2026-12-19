@@ -10,23 +10,40 @@ import Suggestions from "../../components/chat/Suggestions/Suggestions";
 import Footer from "../../components/Footer/Footer";
 function Chat() {
   const [hasSearched, setHasSearched] = useState(false);
+  const [chatSession, setChatSession] = useState(0);
+  const [suggestedPrompt, setSuggestedPrompt] = useState("");
+
+const handleNewChat = () => {
+  setHasSearched(false);
+  setSuggestedPrompt("");
+  setChatSession((previous) => previous + 1);
+};
+const handleSuggestionSelect = (prompt) => {
+  setSuggestedPrompt(prompt);
+};
 
   return (
     <div className="chat-page">
       <Navbar />
 
       <main className="chat-layout">
-        <Sidebar />
+        <Sidebar onNewChat={handleNewChat} />
 
         <section className="chat-content">
           {!hasSearched ? (
             <>
               <Greeting />
-              <Suggestions />
+              <Suggestions onSelectPrompt={handleSuggestionSelect} />
             </>
           ) : null}
 
-          <ChatInput onSearch={() => setHasSearched(true)} />
+         
+
+<ChatInput
+  key={chatSession}
+  onSearch={() => setHasSearched(true)}
+  suggestedPrompt={suggestedPrompt}
+/>
         </section>
       </main>
 
