@@ -8,6 +8,8 @@ from .serializers import (
     RegisterSerializer,
     LoginSerializer,
     DocumentSerializer,
+    DocumentVersionSerializer,
+    ChunkSerializer,
     DatasetSerializer,
     EvaluationCaseSerializer,
     RunConfigurationSerializer,
@@ -24,7 +26,8 @@ import hashlib
 from rest_framework.parsers import MultiPartParser, FormParser
 from rag.models import Dataset, Document, DocumentVersion
 from .services.ingestion_service import start_document_ingestion
-from api.services.retrieval_service import retrieve_chunks
+from api.services.retrieval_service import retrieve_chunks 
+from api.services.ai_insights_service import run_ai_insights
 from rest_framework.decorators import api_view, permission_classes
 from api.services.rag_service import run_rag
 from rest_framework.exceptions import NotFound
@@ -364,15 +367,75 @@ def rag_view(request):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
+
 class DocumentDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
+    def get(self, request, pk):
+        document = get_object_or_404(
+            Document.objects.prefetch_related("versions__chunks"),
+            pk=pk,
+        )
+
+        versions = document.versions.order_by("-created_at")
+
+        return Response({
+            "document": DocumentSerializer(document).data,
+            "versions": DocumentVersionSerializer(
+                versions,
+                many=True,
+            ).data,
+        })
+
     def delete(self, request, pk):
         document = get_object_or_404(Document, pk=pk)
-
         document.delete()
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+
+
+class DocumentChunkListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        document = get_object_or_404(Document, pk=pk)
+
+        latest_version = (
+            document.versions
+            .order_by("-created_at")
+            .first()
+        )
+
+        if not latest_version:
+            return Response({
+                "document_id": document.id,
+                "version_id": None,
+                "status": "pending",
+                "chunks": [],
+            })
+
+        if latest_version.processing_status != "ready":
+            return Response({
+                "document_id": document.id,
+                "version_id": latest_version.id,
+                "status": latest_version.processing_status,
+                "chunks": [],
+            })
+
+        chunks = latest_version.chunks.order_by("chunk_index")
+
+        return Response({
+            "document_id": document.id,
+            "version_id": latest_version.id,
+            "status": latest_version.processing_status,
+            "total_chunks": chunks.count(),
+            "chunks": ChunkSerializer(
+                chunks,
+                many=True,
+            ).data,
+        })
 
 class DatasetListCreateView(APIView):
     permission_classes = [IsAuthenticated]
@@ -592,6 +655,47 @@ class EvaluationComparisonView(APIView):
             return Response(
                 {"detail": str(error)},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class AIInsightsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        run_ids = request.data.get("run_ids")
+
+        if not isinstance(run_ids, list) or not run_ids:
+            return Response(
+                {"detail": "run_ids must be a non-empty list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            run_ids = [int(run_id) for run_id in run_ids]
+
+            if any(run_id <= 0 for run_id in run_ids):
+                raise ValueError
+
+            result = run_ai_insights(run_ids)
+
+            return Response(
+                result,
+                status=status.HTTP_200_OK,
+            )
+
+        except ValueError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception as error:
+            return Response(
+                {
+                    "detail": "AI Insights generation failed.",
+                    "error": str(error),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
 

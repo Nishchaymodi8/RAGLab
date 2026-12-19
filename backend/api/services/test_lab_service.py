@@ -166,6 +166,14 @@ def run_single_test(
                 context,
             ),
         }
+        if evaluation_case:
+            metrics["retrieval"] = calculate_test_retrieval_metrics(
+                evaluation_case,
+                passages,
+                top_k,
+            )
+        else:
+            metrics["retrieval"] = None
 
         if expected_answer:
             metrics.update({

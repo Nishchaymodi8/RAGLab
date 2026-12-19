@@ -1,13 +1,19 @@
 import { Send } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import "./ChatInput.css";
 
-function ChatInput({ onSearch }) {
+
+function ChatInput({ onSearch, suggestedPrompt }) {
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+  if (suggestedPrompt) {
+    setMessage(suggestedPrompt);
+  }
+}, [suggestedPrompt]);
 
   const handleSend = async () => {
     const query = message.trim();
@@ -140,7 +146,7 @@ function ChatInput({ onSearch }) {
 
                                 <span>
                                   Score{" "}
-                                  {source.score.toFixed(4)}
+                                  {Number(source.score ?? 0).toFixed(4)}
                                 </span>
                               </div>
 
