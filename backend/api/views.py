@@ -4,11 +4,22 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
-from .serializers import RegisterSerializer, LoginSerializer, DocumentSerializer ,DatasetSerializer , EvaluationCaseSerializer
+from .serializers import (
+    RegisterSerializer,
+    LoginSerializer,
+    DocumentSerializer,
+    DatasetSerializer,
+    EvaluationCaseSerializer,
+    EvaluationRunComparisonRequestSerializer,
+    EvaluationRunCreateSerializer,
+    EvaluationRunDetailSerializer,
+    EvaluationRunSummarySerializer,
+)
 from rest_framework.permissions import IsAuthenticated,AllowAny
 import os
 from django.contrib.auth.models import User
 from django.db import IntegrityError,transaction
+from django.db.models import Prefetch
 from google.auth.transport import requests
 from google.oauth2 import id_token
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -19,9 +30,21 @@ from .services.ingestion_service import start_document_ingestion
 from api.services.retrieval_service import retrieve_chunks
 from rest_framework.decorators import api_view, permission_classes
 from api.services.rag_service import run_rag
+from api.services.experiment_comparison_service import (
+    analyze_metric_comparison,
+    compare_evaluation_runs,
+)
+from api.services.evaluation_execution_service import (
+    start_evaluation_run,
+)
 from rest_framework.exceptions import NotFound
 from django.shortcuts import render, get_object_or_404
-from rag.models import Dataset, EvaluationCase
+from rag.models import (
+    Dataset,
+    EvaluationCase,
+    EvaluationRun,
+    QueryResult,
+)
 
 
 
@@ -419,4 +442,101 @@ class EvaluationCaseListCreateView(APIView):
         return Response(
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class EvaluationRunComparisonView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = EvaluationRunComparisonRequestSerializer(
+            data=request.data
+        )
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            runs = compare_evaluation_runs(
+                serializer.validated_data["run_ids"]
+            )
+        except ValueError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response({
+            "runs": runs,
+            "analysis": analyze_metric_comparison(runs),
+        })
+
+
+class EvaluationRunListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        runs = (
+            EvaluationRun.objects
+            .select_related("dataset", "configuration")
+            .prefetch_related("metric_results")
+            .order_by("-created_at")
+        )
+
+        return Response(
+            EvaluationRunSummarySerializer(runs, many=True).data
+        )
+
+    def post(self, request):
+        serializer = EvaluationRunCreateSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        evaluation_run = serializer.save()
+        start_evaluation_run(evaluation_run.id)
+
+        return Response(
+            EvaluationRunSummarySerializer(evaluation_run).data,
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+
+class EvaluationRunDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        query_results = (
+            QueryResult.objects
+            .select_related(
+                "evaluation_case",
+                "failure_diagnosis",
+            )
+            .prefetch_related(
+                "retrieved_passages__chunk",
+            )
+            .order_by("id")
+        )
+
+        evaluation_run = get_object_or_404(
+            EvaluationRun.objects
+            .select_related("dataset", "configuration")
+            .prefetch_related(
+                "metric_results",
+                Prefetch(
+                    "query_results",
+                    queryset=query_results,
+                ),
+            ),
+            pk=pk,
+        )
+
+        return Response(
+            EvaluationRunDetailSerializer(evaluation_run).data
         )

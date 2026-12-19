@@ -65,10 +65,10 @@ Run Django checks, migrations, and the development server:
 
 ```powershell
 Set-Location backend
-..\.venv\Scripts\python.exe manage.py check
-..\.venv\Scripts\python.exe manage.py migrate
-..\.venv\Scripts\python.exe manage.py createsuperuser
-..\.venv\Scripts\python.exe manage.py runserver
+..\venv\Scripts\python.exe manage.py check
+..\venv\Scripts\python.exe manage.py migrate
+..\venv\Scripts\python.exe manage.py createsuperuser
+..\venv\Scripts\python.exe manage.py runserver
 ```
 
 The backend runs at `http://127.0.0.1:8000/`; the Django admin is at `http://127.0.0.1:8000/admin/`.

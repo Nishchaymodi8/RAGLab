@@ -137,7 +137,6 @@
   font-size: 11px;
 }
 
-
 /* Query */
 
 .lab-query-section {
@@ -346,4 +345,313 @@
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ================================
+   PHASE 4.8: LAB CONTROLS & TABLES
+================================ */
+
+.status-dot.ready {
+  background: #72d98a;
+}
+
+.status-dot.active {
+  background: #ffd000;
+}
+
+.lab-error {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  background: #392526;
+  border: 1px solid #573335;
+  border-radius: 10px;
+  color: #ff9b9b;
+  font-size: 14px;
+}
+
+/* Run Form */
+.lab-run-form-card {
+  padding: 20px;
+  background: #242424;
+  border: 1px solid #363636;
+  border-radius: 10px;
+}
+
+.lab-form-title {
+  margin: 6px 0 16px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.lab-run-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+}
+
+.lab-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 150px;
+  flex: 1;
+}
+
+.lab-field-small {
+  max-width: 90px;
+  min-width: 75px;
+}
+
+.lab-field label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #858585;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.lab-field select,
+.lab-field input {
+  height: 40px;
+  padding: 0 12px;
+  background: #1f1f1f;
+  border: 1px solid #3d3d3d;
+  border-radius: 8px;
+  color: #f5f5f5;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.lab-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  font-size: 13px;
+  color: #d0d0d0;
+  cursor: pointer;
+}
+
+.lab-primary-btn,
+.lab-secondary-btn {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lab-primary-btn {
+  background: #ffd000;
+  border: 1px solid #ffd000;
+  color: #111111;
+}
+
+.lab-primary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.lab-secondary-btn {
+  background: #292929;
+  border: 1px solid #3d3d3d;
+  color: #e0e0e0;
+}
+
+.lab-secondary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Runs List Table */
+.lab-runs-table,
+.lab-compare-table {
+  background: #242424;
+  border: 1px solid #363636;
+  border-radius: 10px;
+  overflow-x: auto;
+}
+
+.lab-runs-header,
+.lab-run-row {
+  display: grid;
+  grid-template-columns: 70px 80px 1.6fr 1fr 70px 110px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  font-size: 13px;
+}
+
+.lab-runs-header,
+.lab-compare-header {
+  background: #292929;
+  border-bottom: 1px solid #363636;
+  color: #858585;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.lab-run-row {
+  border-bottom: 1px solid #303030;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.lab-run-row:last-child,
+.lab-compare-row:last-child {
+  border-bottom: none;
+}
+
+.lab-run-row:hover {
+  background: #2b2b2b;
+}
+
+.lab-run-row.selected {
+  background: #2e2c1f;
+}
+
+.lab-run-id {
+  font-weight: 700;
+  color: #ffd000;
+}
+
+.run-badge,
+.diagnosis-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.badge-completed,
+.diag-no_major_failure {
+  background: #223327;
+  color: #72d98a;
+}
+
+.badge-running,
+.badge-pending,
+.diag-evaluation_incomplete {
+  background: #332f1f;
+  color: #ffd000;
+}
+
+.badge-failed,
+.diag-retrieval_failure,
+.diag-generation_failure {
+  background: #392526;
+  color: #ff8b8b;
+}
+
+.lab-metric-pill {
+  color: #d0d0d0;
+  font-size: 12px;
+}
+
+/* Comparison Table */
+.lab-compare-header,
+.lab-compare-row {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  font-size: 13px;
+}
+
+.lab-compare-row {
+  border-bottom: 1px solid #303030;
+}
+
+.lab-metric-name {
+  font-weight: 600;
+  color: #f5f5f5;
+}
+
+.lab-winner-cell {
+  font-weight: 700;
+  color: #ffd000;
+}
+
+/* Run Details / Cases */
+.lab-cases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lab-case-card {
+  padding: 20px;
+  background: #242424;
+  border: 1px solid #363636;
+  border-radius: 10px;
+}
+
+.lab-case-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lab-case-header h3 {
+  margin: 6px 0 0;
+  font-size: 16px;
+}
+
+.lab-diagnosis-reason {
+  margin: 12px 0;
+  font-size: 13px;
+  color: #c5c5c5;
+}
+
+.lab-answer-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: #1f1f1f;
+  border: 1px solid #333333;
+  border-radius: 8px;
+}
+
+.lab-answer-box p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.lab-passages-list {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lab-passage-item {
+  padding: 12px;
+  background: #1f1f1f;
+  border: 1px solid #333333;
+  border-radius: 8px;
+}
+
+.lab-passage-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd000;
+  margin-bottom: 6px;
+}
+
+.lab-passage-item p {
+  margin: 0;
+  font-size: 13px;
+  color: #b5b5b5;
+  line-height: 1.5;
 }

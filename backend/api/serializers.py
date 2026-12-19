@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.db import transaction
 from rest_framework import serializers
 
 from django.contrib.auth import authenticate
@@ -6,7 +7,16 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from rag.models import Document, DocumentVersion
 
-from rag.models import Dataset, EvaluationCase
+from rag.models import (
+    Dataset,
+    EvaluationCase,
+    EvaluationRun,
+    FailureDiagnosis,
+    MetricResult,
+    QueryResult,
+    RetrievedPassage,
+    RunConfiguration,
+)
 
 
 
@@ -128,26 +138,6 @@ class DocumentSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-    def get_status(self, obj):
-        latest_version = obj.versions.order_by("-created_at").first()
-
-        if not latest_version:
-            return "pending"
-
-        return latest_version.processing_status
-
-    def get_version(self, obj):
-        return obj.versions.count()
-
-    def get_chunks(self, obj):
-        latest_version = obj.versions.order_by("-created_at").first()
-
-        if not latest_version:
-            return 0
-
-        return latest_version.chunks.count()
-
-
 class DatasetSerializer(serializers.ModelSerializer):
     class Meta:
         model = Dataset
@@ -174,4 +164,194 @@ class EvaluationCaseSerializer(serializers.ModelSerializer):
             "difficulty",
             "answer_expected",
             "created_at",
+        ]
+
+
+class EvaluationRunComparisonRequestSerializer(serializers.Serializer):
+    run_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        min_length=2,
+    )
+
+    def validate_run_ids(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError(
+                "Run IDs must be unique."
+            )
+
+        return value
+
+
+class RunConfigurationInputSerializer(serializers.ModelSerializer):
+    strategy = serializers.ChoiceField(
+        choices=["semantic", "lexical", "hybrid"]
+    )
+    top_k = serializers.IntegerField(
+        min_value=1,
+        max_value=50,
+        required=False,
+    )
+    retrieval_params = serializers.DictField(
+        child=serializers.JSONField(),
+        required=False,
+    )
+
+    class Meta:
+        model = RunConfiguration
+        fields = [
+            "strategy",
+            "chunk_size",
+            "chunk_overlap",
+            "top_k",
+            "embedding_model",
+            "embedding_model_version",
+            "retrieval_params",
+        ]
+        extra_kwargs = {
+            "chunk_size": {"min_value": 1, "required": False},
+            "chunk_overlap": {"min_value": 0, "required": False},
+            "embedding_model": {"required": False},
+            "embedding_model_version": {"required": False},
+        }
+
+    def validate_retrieval_params(self, value):
+        lexical_engine = value.get("lexical_engine", "bm25")
+        if lexical_engine not in {"bm25", "postgres_fts"}:
+            raise serializers.ValidationError(
+                "lexical_engine must be 'bm25' or 'postgres_fts'."
+            )
+
+        rerank = value.get("rerank", False)
+        if not isinstance(rerank, bool):
+            raise serializers.ValidationError(
+                "rerank must be a boolean."
+            )
+
+        return value
+
+
+class EvaluationRunCreateSerializer(serializers.Serializer):
+    dataset_id = serializers.PrimaryKeyRelatedField(
+        queryset=Dataset.objects.all(),
+        source="dataset",
+    )
+    configuration = RunConfigurationInputSerializer()
+
+    def validate_dataset_id(self, dataset):
+        if not dataset.evaluation_cases.exists():
+            raise serializers.ValidationError(
+                "The dataset must contain at least one evaluation case."
+            )
+
+        return dataset
+
+    @transaction.atomic
+    def create(self, validated_data):
+        configuration = RunConfiguration.objects.create(
+            **validated_data.pop("configuration")
+        )
+        return EvaluationRun.objects.create(
+            configuration=configuration,
+            **validated_data,
+        )
+
+
+class RunConfigurationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RunConfiguration
+        fields = [
+            "id",
+            "strategy",
+            "chunk_size",
+            "chunk_overlap",
+            "top_k",
+            "embedding_model",
+            "embedding_model_version",
+            "retrieval_params",
+        ]
+
+
+class MetricResultSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MetricResult
+        fields = ["metric_name", "k", "value"]
+
+
+class FailureDiagnosisSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FailureDiagnosis
+        fields = ["failure_type", "severity", "reason"]
+
+
+class RetrievedPassageSerializer(serializers.ModelSerializer):
+    chunk_text = serializers.CharField(
+        source="chunk.text",
+        read_only=True,
+    )
+
+    class Meta:
+        model = RetrievedPassage
+        fields = [
+            "chunk",
+            "chunk_text",
+            "rank",
+            "score",
+            "relevance_label",
+        ]
+
+
+class QueryResultSerializer(serializers.ModelSerializer):
+    question = serializers.CharField(
+        source="evaluation_case.question",
+        read_only=True,
+    )
+    retrieved_passages = RetrievedPassageSerializer(
+        many=True,
+        read_only=True,
+    )
+    failure_diagnosis = FailureDiagnosisSerializer(
+        read_only=True,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = QueryResult
+        fields = [
+            "id",
+            "evaluation_case",
+            "question",
+            "retrieval_latency_ms",
+            "generated_answer",
+            "retrieved_count",
+            "error",
+            "retrieved_passages",
+            "failure_diagnosis",
+        ]
+
+
+class EvaluationRunSummarySerializer(serializers.ModelSerializer):
+    dataset = DatasetSerializer(read_only=True)
+    configuration = RunConfigurationSerializer(read_only=True)
+    metric_results = MetricResultSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = EvaluationRun
+        fields = [
+            "id",
+            "dataset",
+            "configuration",
+            "status",
+            "started_at",
+            "completed_at",
+            "created_at",
+            "metric_results",
+        ]
+
+
+class EvaluationRunDetailSerializer(EvaluationRunSummarySerializer):
+    query_results = QueryResultSerializer(many=True, read_only=True)
+
+    class Meta(EvaluationRunSummarySerializer.Meta):
+        fields = EvaluationRunSummarySerializer.Meta.fields + [
+            "query_results",
         ]
