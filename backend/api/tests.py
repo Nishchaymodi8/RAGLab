@@ -444,3 +444,56 @@ class EvaluationExecutionServiceTests(
         self.assertEqual(result.id, run.id)
         self.assertEqual(run.status, "completed")
         execute_run.assert_called_once()
+
+from unittest.mock import patch
+from django.contrib.auth import get_user_model
+from rest_framework.test import APITestCase
+from rest_framework import status
+
+from rag.models import Dataset, RunConfiguration, EvaluationRun
+
+
+class EvaluationRunInsightsTests(APITestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(
+            username="tester",
+            email="tester@example.com",
+            password="testpassword123",
+        )
+        self.client.force_authenticate(user=self.user)
+
+        self.dataset = Dataset.objects.create(
+            name="Insights Test Dataset",
+            description="Test",
+            version="1.0",
+        )
+        self.config = RunConfiguration.objects.create(
+            strategy="hybrid",
+            chunk_size=500,
+            chunk_overlap=50,
+            top_k=5,
+            embedding_model="all-MiniLM-L6-v2",
+        )
+
+    def test_insights_rejects_incomplete_run(self):
+        run = EvaluationRun.objects.create(
+            dataset=self.dataset,
+            configuration=self.config,
+            status="running",
+        )
+        response = self.client.post(f"/api/evaluation-runs/{run.id}/insights/")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch("api.views.generate_run_insights", return_value="Mocked insight summary.")
+    def test_insights_returns_summary_for_completed_run(self, mock_gen):
+        run = EvaluationRun.objects.create(
+            dataset=self.dataset,
+            configuration=self.config,
+            status="completed",
+        )
+        response = self.client.post(f"/api/evaluation-runs/{run.id}/insights/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["run_id"], run.id)
+        self.assertEqual(response.data["insights"], "Mocked insight summary.")
+        mock_gen.assert_called_once()

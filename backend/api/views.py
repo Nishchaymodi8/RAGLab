@@ -45,7 +45,7 @@ from rag.models import (
     EvaluationRun,
     QueryResult,
 )
-
+from api.services.insights_service import generate_run_insights
 
 
 
@@ -540,3 +540,40 @@ class EvaluationRunDetailView(APIView):
         return Response(
             EvaluationRunDetailSerializer(evaluation_run).data
         )
+
+class EvaluationRunInsightsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        evaluation_run = get_object_or_404(
+            EvaluationRun.objects
+            .select_related("dataset", "configuration")
+            .prefetch_related(
+                "metric_results",
+                "query_results__failure_diagnosis",
+            ),
+            pk=pk,
+        )
+
+        if evaluation_run.status != "completed":
+            return Response(
+                {
+                    "detail": (
+                        "Insights can only be generated for "
+                        "completed evaluation runs."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            insights = generate_run_insights(evaluation_run)
+            return Response({
+                "run_id": evaluation_run.id,
+                "insights": insights,
+            })
+        except Exception as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )

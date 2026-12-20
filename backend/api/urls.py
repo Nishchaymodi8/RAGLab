@@ -52,5 +52,9 @@ urlpatterns = [
         EvaluationRunDetailView.as_view(),
         name="evaluation-run-detail",
     ),
-
+    path(
+        "evaluation-runs/<int:pk>/insights/",
+        EvaluationRunInsightsView.as_view(),
+        name="evaluation-run-insights",
+    ),
 ]

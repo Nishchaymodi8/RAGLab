@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
+import ReactMarkdown from "react-markdown";
 import "./Lab.css";
 import Navbar from "../../components/Navbar/Navbar";
 import { authenticatedFetch } from "../../utils/api";
@@ -26,6 +27,9 @@ function Lab() {
   const [lexicalEngine, setLexicalEngine] = useState("bm25");
   const [rerank, setRerank] = useState(false);
   const [startingRun, setStartingRun] = useState(false);
+
+  const [insights, setInsights] = useState("");
+  const [insightsLoading, setInsightsLoading] = useState(false);
 
   const fetchOverviewData = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
@@ -77,10 +81,22 @@ function Lab() {
 
     return () => clearInterval(interval);
   }, [runs, fetchOverviewData]);
-
+  // Refresh selected run details automatically when its status changes to completed
+  useEffect(() => {
+    if (!selectedRunId || !selectedRunDetail) return;
+    const updatedRun = runs.find((r) => r.id === selectedRunId);
+    if (
+      updatedRun &&
+      updatedRun.status === "completed" &&
+      selectedRunDetail.status !== "completed"
+    ) {
+      handleSelectRun(selectedRunId);
+    }
+  }, [runs, selectedRunId, selectedRunDetail]);
   const handleSelectRun = async (runId) => {
     setSelectedRunId(runId);
     setDetailLoading(true);
+    setInsights("");
     setError("");
 
     try {
@@ -94,6 +110,29 @@ function Lab() {
       setError(err.message);
     } finally {
       setDetailLoading(false);
+    }
+  };
+  const handleGenerateInsights = async () => {
+    if (!selectedRunId) return;
+    setInsightsLoading(true);
+    setError("");
+
+    try {
+      const res = await authenticatedFetch(
+        `/evaluation-runs/${selectedRunId}/insights/`,
+        { method: "POST" }
+      );
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.detail || "Failed to generate AI insights.");
+      }
+
+      setInsights(data.insights);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setInsightsLoading(false);
     }
   };
 
@@ -129,9 +168,9 @@ function Lab() {
       if (!res.ok) {
         throw new Error(
           data.detail ||
-            data.dataset_id?.[0] ||
-            data.configuration?.strategy?.[0] ||
-            "Failed to start evaluation run."
+          data.dataset_id?.[0] ||
+          data.configuration?.strategy?.[0] ||
+          "Failed to start evaluation run."
         );
       }
 
@@ -464,8 +503,8 @@ function Lab() {
                       {recall
                         ? `Recall@5: ${recall.value.toFixed(3)}`
                         : f1
-                        ? `F1: ${f1.value.toFixed(3)}`
-                        : "—"}
+                          ? `F1: ${f1.value.toFixed(3)}`
+                          : "—"}
                     </span>
                   </div>
                 );
@@ -526,7 +565,7 @@ function Lab() {
                     </span>
                     <span>
                       {row.percentage_difference !== null &&
-                      row.percentage_difference !== undefined
+                        row.percentage_difference !== undefined
                         ? `${row.percentage_difference >= 0 ? "+" : ""}${row.percentage_difference.toFixed(1)}%`
                         : "—"}
                     </span>
@@ -534,8 +573,8 @@ function Lab() {
                       {row.winner === "tie"
                         ? "Tie"
                         : row.winner
-                        ? `Run #${row.winner}`
-                        : "—"}
+                          ? `Run #${row.winner}`
+                          : "—"}
                     </span>
                   </div>
                 );
@@ -552,10 +591,30 @@ function Lab() {
               <h2>Selected Run Details</h2>
             </div>
 
-            <span className="context-count">
-              {selectedRunDetail?.query_results?.length || 0} cases
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              {selectedRunDetail?.status === "completed" && (
+                <button
+                  className="lab-primary-btn"
+                  onClick={handleGenerateInsights}
+                  disabled={insightsLoading}
+                >
+                  {insightsLoading ? "Analyzing..." : "Generate AI Insights"}
+                </button>
+              )}
+              <span className="context-count">
+                {selectedRunDetail?.query_results?.length || 0} cases
+              </span>
+            </div>
           </div>
+
+          {insights && (
+            <div className="lab-insights-card">
+              <span className="section-label">AI INSIGHTS</span>
+              <div className="lab-insights-content">
+                <ReactMarkdown>{insights}</ReactMarkdown>
+              </div>
+            </div>
+          )}
 
           {detailLoading ? (
             <div className="context-empty">
