@@ -1,13 +1,19 @@
 import { Send } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import "./ChatInput.css";
 
-function ChatInput({ onSearch }) {
+function ChatInput({ onSearch, suggestedPrompt }) {
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (suggestedPrompt) {
+      setMessage(suggestedPrompt);
+    }
+  }, [suggestedPrompt]);
 
   const handleSend = async () => {
     const query = message.trim();

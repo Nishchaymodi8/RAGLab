@@ -5,7 +5,7 @@ from rest_framework import serializers
 from django.contrib.auth import authenticate
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
-from rag.models import Document, DocumentVersion
+from rag.models import Document, DocumentVersion,Chunk
 
 from rag.models import (
     Dataset,
@@ -68,8 +68,6 @@ class LoginSerializer(TokenObtainPairSerializer):
 
         return data
 
-
-
 class DocumentSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     version = serializers.SerializerMethodField()
@@ -114,29 +112,6 @@ class DocumentSerializer(serializers.ModelSerializer):
             return 0
 
         return latest_version.chunks.count()
-    status = serializers.SerializerMethodField()
-    version = serializers.SerializerMethodField()
-    chunks = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Document
-        fields = [
-            "id",
-            "source_name",
-            "source_type",
-            "source_uri",
-            "status",
-            "version",
-            "chunks",
-            "created_at",
-        ]
-        read_only_fields = [
-            "id",
-            "status",
-            "version",
-            "chunks",
-            "created_at",
-        ]
 
 class DatasetSerializer(serializers.ModelSerializer):
     class Meta:
@@ -354,4 +329,33 @@ class EvaluationRunDetailSerializer(EvaluationRunSummarySerializer):
     class Meta(EvaluationRunSummarySerializer.Meta):
         fields = EvaluationRunSummarySerializer.Meta.fields + [
             "query_results",
+        ]
+
+class DocumentVersionSerializer(serializers.ModelSerializer):
+    chunk_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DocumentVersion
+        fields = [
+            "id",
+            "content_hash",
+            "processing_status",
+            "chunk_count",
+            "created_at",
+        ]
+
+    def get_chunk_count(self, obj):
+        return obj.chunks.count()
+
+class ChunkSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Chunk
+        fields = [
+            "id",
+            "chunk_index",
+            "text",
+            "start_offset",
+            "end_offset",
+            "chunking_config",
+            "created_at",
         ]

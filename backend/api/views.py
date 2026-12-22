@@ -14,6 +14,8 @@ from .serializers import (
     EvaluationRunCreateSerializer,
     EvaluationRunDetailSerializer,
     EvaluationRunSummarySerializer,
+    DocumentVersionSerializer,
+    ChunkSerializer
 )
 from rest_framework.permissions import IsAuthenticated,AllowAny
 import os
@@ -43,10 +45,11 @@ from rag.models import (
     Dataset,
     EvaluationCase,
     EvaluationRun,
-    QueryResult,
+    QueryResult
 )
-from api.services.insights_service import generate_run_insights
 
+from api.services.ai_insights_service import run_ai_insights
+from api.services.test_lab_service import run_single_test
 
 
 def health_check(request):
@@ -370,6 +373,21 @@ def rag_view(request):
 
 class DocumentDetailView(APIView):
     permission_classes = [IsAuthenticated]
+    def get(self, request, pk):
+        document = get_object_or_404(
+            Document.objects.prefetch_related("versions__chunks"),
+            pk=pk,
+        )
+
+        versions = document.versions.order_by("-created_at")
+
+        return Response({
+            "document": DocumentSerializer(document).data,
+            "versions": DocumentVersionSerializer(
+                versions,
+                many=True,
+            ).data,
+        })
 
     def delete(self, request, pk):
         document = get_object_or_404(Document, pk=pk)
@@ -541,39 +559,156 @@ class EvaluationRunDetailView(APIView):
             EvaluationRunDetailSerializer(evaluation_run).data
         )
 
-class EvaluationRunInsightsView(APIView):
+class DocumentChunkListView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def post(self, request, pk):
-        evaluation_run = get_object_or_404(
-            EvaluationRun.objects
-            .select_related("dataset", "configuration")
-            .prefetch_related(
-                "metric_results",
-                "query_results__failure_diagnosis",
-            ),
-            pk=pk,
+    def get(self, request, pk):
+        document = get_object_or_404(Document, pk=pk)
+
+        latest_version = (
+            document.versions
+            .order_by("-created_at")
+            .first()
         )
 
-        if evaluation_run.status != "completed":
+        if not latest_version:
+            return Response({
+                "document_id": document.id,
+                "version_id": None,
+                "status": "pending",
+                "chunks": [],
+            })
+
+        if latest_version.processing_status != "ready":
+            return Response({
+                "document_id": document.id,
+                "version_id": latest_version.id,
+                "status": latest_version.processing_status,
+                "chunks": [],
+            })
+
+        chunks = latest_version.chunks.order_by("chunk_index")
+
+        return Response({
+            "document_id": document.id,
+            "version_id": latest_version.id,
+            "status": latest_version.processing_status,
+            "total_chunks": chunks.count(),
+            "chunks": ChunkSerializer(
+                chunks,
+                many=True,
+            ).data,
+        })
+
+class TestLabView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        question = request.data.get("question", "").strip()
+        evaluation_case_id = request.data.get(
+            "evaluation_case_id"
+        )
+        top_k = request.data.get("top_k", 5)
+
+        evaluation_case = None
+        expected_answer = ""
+
+        # Validate dataset evaluation case if supplied
+        if evaluation_case_id is not None:
+            try:
+                evaluation_case = EvaluationCase.objects.get(
+                    pk=evaluation_case_id
+                )
+            except (EvaluationCase.DoesNotExist, ValueError):
+                return Response(
+                    {"detail": "Evaluation case not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            question = evaluation_case.question
+            expected_answer = evaluation_case.expected_answer
+
+        if not question:
             return Response(
-                {
-                    "detail": (
-                        "Insights can only be generated for "
-                        "completed evaluation runs."
-                    )
-                },
+                {"detail": "Question is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
-            insights = generate_run_insights(evaluation_run)
-            return Response({
-                "run_id": evaluation_run.id,
-                "insights": insights,
-            })
+            top_k = int(top_k)
+
+            if top_k < 1 or top_k > 50:
+                raise ValueError
+
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "top_k must be between 1 and 50."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            result = run_single_test(
+                question=question,
+                expected_answer=expected_answer,
+                top_k=top_k,
+                evaluation_case=evaluation_case,
+            )
+
+            result["evaluation_case_id"] = (
+                evaluation_case.id
+                if evaluation_case else None
+            )
+
+            return Response(
+                result,
+                status=status.HTTP_200_OK,
+            )
+
         except Exception as error:
             return Response(
+                {
+                    "detail": "Test Lab execution failed.",
+                    "error": str(error),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+class AIInsightsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        run_ids = request.data.get("run_ids")
+
+        if not isinstance(run_ids, list) or not run_ids:
+            return Response(
+                {"detail": "run_ids must be a non-empty list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            run_ids = [int(run_id) for run_id in run_ids]
+
+            if any(run_id <= 0 for run_id in run_ids):
+                raise ValueError
+
+            result = run_ai_insights(run_ids)
+
+            return Response(
+                result,
+                status=status.HTTP_200_OK,
+            )
+
+        except ValueError as error:
+            return Response(
                 {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception as error:
+            return Response(
+                {
+                    "detail": "AI Insights generation failed.",
+                    "error": str(error),
+                },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

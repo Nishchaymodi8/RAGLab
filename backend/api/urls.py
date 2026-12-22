@@ -52,9 +52,7 @@ urlpatterns = [
         EvaluationRunDetailView.as_view(),
         name="evaluation-run-detail",
     ),
-    path(
-        "evaluation-runs/<int:pk>/insights/",
-        EvaluationRunInsightsView.as_view(),
-        name="evaluation-run-insights",
-    ),
+    path("test-lab/", TestLabView.as_view(), name="test-lab"),
+    path("documents/<int:pk>/chunks/", DocumentChunkListView.as_view(), name="document-chunks"),
+    path("ai-insights/", AIInsightsView.as_view(), name="ai-insights")
 ]

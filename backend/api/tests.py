@@ -482,18 +482,34 @@ class EvaluationRunInsightsTests(APITestCase):
             configuration=self.config,
             status="running",
         )
-        response = self.client.post(f"/api/evaluation-runs/{run.id}/insights/")
+        response = self.client.post(
+            reverse("ai-insights"),
+            {"run_ids": [run.id]},
+            format="json",
+        )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    @patch("api.views.generate_run_insights", return_value="Mocked insight summary.")
+    @patch(
+        "api.views.run_ai_insights",
+        return_value={
+            "run_ids": [1],
+            "insights": {"summary": "Mocked insight summary."},
+        },
+    )
     def test_insights_returns_summary_for_completed_run(self, mock_gen):
         run = EvaluationRun.objects.create(
             dataset=self.dataset,
             configuration=self.config,
             status="completed",
         )
-        response = self.client.post(f"/api/evaluation-runs/{run.id}/insights/")
+        response = self.client.post(
+            reverse("ai-insights"),
+            {"run_ids": [run.id]},
+            format="json",
+        )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["run_id"], run.id)
-        self.assertEqual(response.data["insights"], "Mocked insight summary.")
-        mock_gen.assert_called_once()
+        self.assertEqual(
+            response.data["insights"]["summary"],
+            "Mocked insight summary.",
+        )
+        mock_gen.assert_called_once_with([run.id])
