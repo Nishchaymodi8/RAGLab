@@ -78,7 +78,7 @@ Remaining:
 
 Phase 4: Evaluation Engine
 In progress
-~56%
+~78%
 
 This is our current phase.
 Subphase	Work	Status
@@ -87,10 +87,18 @@ Subphase	Work	Status
 4.3	Retrieval metrics	Done
 4.4	Answer-quality metrics	Core done
 4.5	Failure diagnosis	Basic validation passed
-4.6	Experiment comparison	Next
-4.7	Evaluation API	Pending
-4.8	Lab UI	Pending
+4.6	Experiment comparison	Done
+4.7	Evaluation API	Done
+4.8	Lab UI	Next
 4.9	AI Insights	Pending
+
+The comparison API validates completed runs against the same dataset and
+evaluation cases, then returns metric winners and differences. The evaluation
+API creates runs asynchronously and provides authenticated list and detail
+endpoints for run status, metrics, query results, passages, and diagnoses.
+The comparison and evaluation APIs have 38 passing backend tests. The local
+background worker is in-process; queued runs may be interrupted by a server
+restart.
 
 Implemented metrics:
 

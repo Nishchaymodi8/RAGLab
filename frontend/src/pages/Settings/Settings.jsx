@@ -1,27 +1,58 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Settings as SettingsIcon,
   Palette,
   Database,
   SlidersHorizontal,
   Link,
-  ChevronDown,
 } from "lucide-react";
 import Navbar from "../../components/Navbar/Navbar";
 import Footer from "../../components/Footer/Footer";
 import "./Settings.css";
 import { logout } from "../../utils/auth";
 
+const SETTINGS_KEY = "raglab_settings";
+
+const loadSavedSettings = () => {
+  try {
+    const saved = localStorage.getItem(SETTINGS_KEY);
+    return saved ? JSON.parse(saved) : {};
+  } catch {
+    return {};
+  }
+};
 
 function Settings() {
-  const [retrievalStrategy, setRetrievalStrategy] =
-    useState("baseline");
+  const navigate = useNavigate();
+  const initial = loadSavedSettings();
 
-  const [topK, setTopK] = useState(5);
+  const [retrievalStrategy, setRetrievalStrategy] = useState(
+    initial.strategy || "hybrid"
+  );
+  const [rerank, setRerank] = useState(
+    typeof initial.rerank === "boolean" ? initial.rerank : true
+  );
+  const [topK, setTopK] = useState(initial.top_k || 5);
+  const [chunkSize, setChunkSize] = useState(initial.chunk_size || 500);
+  const [chunkOverlap, setChunkOverlap] = useState(
+    initial.chunk_overlap || 50
+  );
 
-  const [chunkSize, setChunkSize] = useState(500);
+  // Save to localStorage whenever any RAG default changes
+  useEffect(() => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        strategy: retrievalStrategy,
+        rerank,
+        top_k: topK,
+        chunk_size: chunkSize,
+        chunk_overlap: chunkOverlap,
+      })
+    );
+  }, [retrievalStrategy, rerank, topK, chunkSize, chunkOverlap]);
 
-  const [chunkOverlap, setChunkOverlap] = useState(50);
   const handleLogout = () => {
     logout();
     navigate("/");
@@ -44,15 +75,11 @@ function Settings() {
               Configure your RAGLab workspace and default RAG behavior.
             </p>
           </div>
-          <button onClick={handleLogout}>
-            Logout
-          </button>
+          <button onClick={handleLogout}>Logout</button>
         </section>
 
         <div className="settings-sections">
-
           {/* GENERAL */}
-
           <section className="settings-section">
             <div className="settings-section-heading">
               <Palette size={20} />
@@ -63,7 +90,6 @@ function Settings() {
             </div>
 
             <div className="settings-card">
-
               <div className="settings-row">
                 <div>
                   <h3>Appearance</h3>
@@ -82,38 +108,31 @@ function Settings() {
               <div className="settings-row">
                 <div>
                   <h3>Default dataset</h3>
-                  <p>
-                    Dataset used when creating a new experiment.
-                  </p>
+                  <p>Dataset used when creating a new experiment.</p>
                 </div>
 
                 <select defaultValue="none">
                   <option value="none">None selected</option>
                 </select>
               </div>
-
             </div>
           </section>
 
           {/* RAG DEFAULTS */}
-
           <section className="settings-section">
             <div className="settings-section-heading">
               <SlidersHorizontal size={20} />
               <div>
                 <h2>RAG Defaults</h2>
-                <p>Default configuration for new RAG experiments.</p>
+                <p>Default configuration for chat and new RAG experiments.</p>
               </div>
             </div>
 
             <div className="settings-card">
-
               <div className="settings-row">
                 <div>
                   <h3>Retrieval strategy</h3>
-                  <p>
-                    Default retrieval approach for new experiments.
-                  </p>
+                  <p>Default retrieval approach used in Chat.</p>
                 </div>
 
                 <select
@@ -122,18 +141,28 @@ function Settings() {
                     setRetrievalStrategy(event.target.value)
                   }
                 >
-                  <option value="baseline">
-                    Baseline vector retrieval
-                  </option>
-                  <option value="semantic">
-                    Semantic chunking
-                  </option>
-                  <option value="hybrid">
-                    Hybrid retrieval
-                  </option>
-                  <option value="reranking">
-                    Hybrid + reranking
-                  </option>
+                  <option value="semantic">Semantic vector retrieval</option>
+                  <option value="lexical">Lexical (BM25) retrieval</option>
+                  <option value="hybrid">Hybrid retrieval (RRF)</option>
+                </select>
+              </div>
+
+              <div className="settings-divider" />
+
+              <div className="settings-row">
+                <div>
+                  <h3>Reranking</h3>
+                  <p>Use Cross-Encoder reranking on retrieved passages.</p>
+                </div>
+
+                <select
+                  value={rerank ? "true" : "false"}
+                  onChange={(event) =>
+                    setRerank(event.target.value === "true")
+                  }
+                >
+                  <option value="true">Enabled</option>
+                  <option value="false">Disabled</option>
                 </select>
               </div>
 
@@ -151,9 +180,7 @@ function Settings() {
                   min="1"
                   max="50"
                   value={topK}
-                  onChange={(event) =>
-                    setTopK(Number(event.target.value))
-                  }
+                  onChange={(event) => setTopK(Number(event.target.value))}
                 />
               </div>
 
@@ -196,12 +223,10 @@ function Settings() {
                   }
                 />
               </div>
-
             </div>
           </section>
 
           {/* INTEGRATIONS */}
-
           <section className="settings-section">
             <div className="settings-section-heading">
               <Link size={20} />
@@ -212,7 +237,6 @@ function Settings() {
             </div>
 
             <div className="settings-card integration-card">
-
               <div className="integration-icon">
                 <Database size={24} />
               </div>
@@ -220,24 +244,20 @@ function Settings() {
               <div className="integration-content">
                 <div className="integration-title-row">
                   <h3>External RAG Integration</h3>
-                  <span className="coming-soon">
-                    Coming Soon
-                  </span>
+                  <span className="coming-soon">Coming Soon</span>
                 </div>
 
                 <p>
-                  Connect an existing RAG system to RAGLab and
-                  evaluate it using the same evaluation engine.
+                  Connect an existing RAG system to RAGLab and evaluate it
+                  using the same evaluation engine.
                 </p>
               </div>
 
               <button className="integration-button" disabled>
                 Coming Soon
               </button>
-
             </div>
           </section>
-
         </div>
       </main>
 

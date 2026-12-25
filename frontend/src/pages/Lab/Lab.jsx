@@ -24,7 +24,7 @@ function Lab() {
   const [testResults, setTestResults] = useState(null);
   const [testLoading, setTestLoading] = useState(false);
   const [testError, setTestError] = useState("");
-  const [expandedMethods, setExpandedMethods] = useState([]);  
+  const [expandedMethods, setExpandedMethods] = useState([]);
   const [selectedDataset, setSelectedDataset] = useState("");
   const [datasetStrategy, setDatasetStrategy] = useState("semantic");
   const [datasetTopK, setDatasetTopK] = useState(5);
@@ -41,6 +41,7 @@ function Lab() {
   const [insights, setInsights] = useState(null);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState("");
+  const [datasetLexicalEngine, setDatasetLexicalEngine] = useState("bm25");
 
   useEffect(() => {
     const fetchLabData = async () => {
@@ -78,6 +79,23 @@ function Lab() {
     fetchLabData();
   }, []);
 
+  useEffect(() => {
+    const hasActiveRun = runs.some(
+      (run) => run.status === "pending" || run.status === "running"
+    );
+    if (!hasActiveRun) return;
+
+    const interval = setInterval(async () => {
+      const runsResponse = await authenticatedFetch("/evaluation-runs/");
+      if (runsResponse.ok) {
+        const runsData = await runsResponse.json();
+        setRuns(Array.isArray(runsData) ? runsData : []);
+      }
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, [runs]);
+
   const completedRuns = runs.filter(
     (run) => run.status === "completed"
   );
@@ -101,8 +119,8 @@ function Lab() {
     }
   };
 
-  
-const handleRunTest = async () => {
+
+  const handleRunTest = async () => {
     if (!testQuestion.trim()) {
       setTestError("Please enter a question.");
       return;
@@ -139,98 +157,48 @@ const handleRunTest = async () => {
   };
 
 
-const handleRunDatasetEvaluation = async () => {
-  if (!selectedDataset) {
-    setDatasetError("Please select a dataset.");
-    return;
-  }
+  const handleRunDatasetEvaluation = async () => {
+    if (!selectedDataset) {
+      setDatasetError("Please select a dataset.");
+      return;
+    }
 
-  try {
-    setDatasetLoading(true);
-    setDatasetError("");
-    setDatasetRun(null);
+    try {
+      setDatasetLoading(true);
+      setDatasetError("");
+      setDatasetRun(null);
 
-    // Create evaluation configuration
-    const configResponse = await authenticatedFetch(
-      "/evaluation-configurations/",
-      {
+      const runResponse = await authenticatedFetch("/evaluation-runs/", {
         method: "POST",
         body: JSON.stringify({
-          strategy: datasetStrategy,
-          top_k: datasetTopK,
-          retrieval_params: {
-            rerank: datasetRerank,
-            lexical_engine: "bm25",
+          dataset_id: Number(selectedDataset),
+          configuration: {
+            strategy: datasetStrategy,
+            top_k: Number(datasetTopK),
+            chunk_size: 500,
+            chunk_overlap: 50,
+            retrieval_params: {
+              rerank: datasetRerank,
+              lexical_engine: datasetLexicalEngine,
+            },
           },
         }),
+      });
+
+      const runData = await runResponse.json();
+
+      if (!runResponse.ok) {
+        throw new Error(runData.detail || JSON.stringify(runData));
       }
-    );
 
-    const configData = await configResponse.json();
-
-    if (!configResponse.ok) {
-      throw new Error(
-        configData.detail || JSON.stringify(configData)
-      );
+      setDatasetRun(runData);
+      setRuns((prev) => [runData, ...prev]);
+    } catch (err) {
+      setDatasetError(err.message || "Dataset evaluation failed.");
+    } finally {
+      setDatasetLoading(false);
     }
-
-    // Create evaluation run
-    const runResponse = await authenticatedFetch(
-      "/evaluation-runs/",
-      {
-        method: "POST",
-        body: JSON.stringify({
-        dataset: Number(selectedDataset),
-        configuration_id: configData.id,
-      }),
-      }
-    );
-
-    const runData = await runResponse.json();
-
-    if (!runResponse.ok) {
-      throw new Error(
-        runData.detail || JSON.stringify(runData)
-      );
-    }
-
-    // Execute evaluation
-    const executeResponse = await authenticatedFetch(
-      `/evaluation-runs/${runData.id}/execute/`,
-      {
-        method: "POST",
-      }
-    );
-
-    const executeData = await executeResponse.json();
-
-    if (!executeResponse.ok) {
-      throw new Error(
-        executeData.detail || JSON.stringify(executeData)
-      );
-    }
-
-    console.log("DATASET EVALUATION RESPONSE:", executeData);
-    setDatasetRun(executeData);
-
-    // Refresh overview data
-    const runsResponse = await authenticatedFetch(
-      "/evaluation-runs/"
-    );
-
-    if (runsResponse.ok) {
-      const runsData = await runsResponse.json();
-      setRuns(Array.isArray(runsData) ? runsData : []);
-    }
-
-  } catch (err) {
-    setDatasetError(
-      err.message || "Dataset evaluation failed."
-    );
-  } finally {
-    setDatasetLoading(false);
-  }
-};
+  };
 
 
   const toggleMethod = (method) => {
@@ -246,55 +214,55 @@ const handleRunDatasetEvaluation = async () => {
     return `${(value * 100).toFixed(1)}%`;
   };
   const toggleRunSelection = (runId) => {
-  setSelectedRuns((previous) => {
-    const updated = previous.includes(runId)
-      ? previous.filter((id) => id !== runId)
-      : [...previous, runId];
+    setSelectedRuns((previous) => {
+      const updated = previous.includes(runId)
+        ? previous.filter((id) => id !== runId)
+        : [...previous, runId];
 
-    return updated;
-  });
+      return updated;
+    });
 
-  setComparisonResults(null);
-  setComparisonError("");
-};
-const handleCompareRuns = async () => {
-  if (selectedRuns.length < 2) {
-    setComparisonError("Select at least two completed runs.");
-    return;
-  }
-
-  try {
-    setComparisonLoading(true);
-    setComparisonError("");
     setComparisonResults(null);
-
-    const response = await authenticatedFetch(
-      "/evaluation-comparisons/",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          run_ids: selectedRuns,
-        }),
-      }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        data.detail || "Unable to compare evaluation runs."
-      );
+    setComparisonError("");
+  };
+  const handleCompareRuns = async () => {
+    if (selectedRuns.length < 2) {
+      setComparisonError("Select at least two completed runs.");
+      return;
     }
 
-    setComparisonResults(data);
-  } catch (err) {
-    setComparisonError(
-      err.message || "Comparison failed."
-    );
-  } finally {
-    setComparisonLoading(false);
-  }
-};
+    try {
+      setComparisonLoading(true);
+      setComparisonError("");
+      setComparisonResults(null);
+
+      const response = await authenticatedFetch(
+        "/evaluation-runs/compare/",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            run_ids: selectedRuns,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Unable to compare evaluation runs."
+        );
+      }
+
+      setComparisonResults(data);
+    } catch (err) {
+      setComparisonError(
+        err.message || "Comparison failed."
+      );
+    } finally {
+      setComparisonLoading(false);
+    }
+  };
 
 
   const renderOverview = () => (
@@ -404,7 +372,8 @@ const handleCompareRuns = async () => {
                       <p>
                         {run.configuration?.strategy || "Unknown strategy"}
                         {" · "}
-                        Dataset #{run.dataset}
+                        {run.dataset?.name ||
+                          `Dataset #${run.dataset?.id ?? "—"}`}
                       </p>
                     </div>
                   </div>
@@ -451,12 +420,12 @@ const handleCompareRuns = async () => {
 
               <div className="lab-detail-line">
                 <span>Dataset</span>
-                <strong>#{latestRun.dataset}</strong>
+                <strong>{latestRun.dataset?.name || "—"}</strong>
               </div>
 
               <div className="lab-detail-line">
                 <span>Metrics generated</span>
-                <strong>{latestRun.metrics?.length ?? 0}</strong>
+                <strong>{latestRun.metric_results?.length ?? 0}</strong>
               </div>
 
               <button
@@ -552,7 +521,7 @@ const handleCompareRuns = async () => {
   );
 
 
-const renderTestLab = () => {
+  const renderTestLab = () => {
     const metricLabels = {
       answer_relevance: "Answer Relevance",
       answer_correctness: "Answer Correctness",
@@ -813,1081 +782,1084 @@ const renderTestLab = () => {
     );
   };
 
-const renderDatasetEvaluation = () => {
-  const selectedDatasetInfo = datasets.find(
-    (dataset) => String(dataset.id) === String(selectedDataset)
-  );
+  const renderDatasetEvaluation = () => {
+    const selectedDatasetInfo = datasets.find(
+      (dataset) => String(dataset.id) === String(selectedDataset)
+    );
 
-  const metrics = datasetRun?.metric_results || [];
-  const queryResults = datasetRun?.query_results || [];
+    const metrics = datasetRun?.metric_results || [];
+    const queryResults = datasetRun?.query_results || [];
 
-  return (
-    <section className="lab-test-workspace">
-      <div className="lab-welcome">
-        <span className="lab-eyebrow">EVALUATION ENGINE</span>
-        <h1>Dataset Evaluation</h1>
-        <p>
-          Evaluate a retrieval configuration across an entire
-          dataset and inspect the results.
-        </p>
-      </div>
-
-      <div className="lab-test-input-panel">
-        <div className="lab-panel-header">
-          <h3>Evaluation Configuration</h3>
-          <span className="lab-section-label">
-            Configure your experiment
-          </span>
+    return (
+      <section className="lab-test-workspace">
+        <div className="lab-welcome">
+          <span className="lab-eyebrow">EVALUATION ENGINE</span>
+          <h1>Dataset Evaluation</h1>
+          <p>
+            Evaluate a retrieval configuration across an entire
+            dataset and inspect the results.
+          </p>
         </div>
 
-        <div className="lab-form-group">
-          <label htmlFor="evaluation-dataset">
-            Select Dataset
-          </label>
-
-          <select
-            id="evaluation-dataset"
-            className="lab-select"
-            value={selectedDataset}
-            onChange={(e) => {
-              setSelectedDataset(e.target.value);
-              setDatasetRun(null);
-            }}
-          >
-            <option value="">Choose a dataset</option>
-
-            {datasets.map((dataset) => (
-              <option key={dataset.id} value={dataset.id}>
-                {dataset.name}
-              </option>
-            ))}
-          </select>
-
-          {selectedDatasetInfo && (
-            <p className="lab-field-hint">
-              Selected: {selectedDatasetInfo.name}
-            </p>
-          )}
-        </div>
-
-        <div className="lab-form-group">
-          <label htmlFor="evaluation-strategy">
-            Retrieval Strategy
-          </label>
-
-          <select
-            id="evaluation-strategy"
-            className="lab-select"
-            value={datasetStrategy}
-            onChange={(e) => {
-              setDatasetStrategy(e.target.value);
-              setDatasetRun(null);
-            }}
-          >
-            <option value="semantic">Semantic Retrieval</option>
-            <option value="lexical">Lexical Retrieval</option>
-            <option value="hybrid">Hybrid Retrieval</option>
-          </select>
-        </div>
-
-        <div className="lab-test-controls">
-          <div className="lab-test-topk">
-            <label htmlFor="evaluation-topk">Top K</label>
-            <select
-              id="evaluation-topk"
-              className="lab-select"
-              value={datasetTopK}
-              onChange={(e) => {
-                setDatasetTopK(Number(e.target.value));
-                setDatasetRun(null);
-              }}
-            >
-              {[3, 5, 8, 10, 15, 20].map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <label className="lab-checkbox-label">
-            <input
-              type="checkbox"
-              checked={datasetRerank}
-              onChange={(e) => {
-                setDatasetRerank(e.target.checked);
-                setDatasetRun(null);
-              }}
-            />
-            Enable reranking
-          </label>
-        </div>
-
-        {datasetError && (
-          <div className="lab-error">{datasetError}</div>
-        )}
-
-        <button
-          className="lab-primary-button"
-          onClick={handleRunDatasetEvaluation}
-          disabled={datasetLoading || !selectedDataset}
-        >
-          {datasetLoading
-            ? "Running Evaluation..."
-            : "Run Dataset Evaluation"}
-        </button>
-      </div>
-
-      {datasetLoading && (
-        <div className="lab-test-loading">
-          <div className="lab-test-loader" />
-          <p>Evaluating dataset. This may take a while.</p>
-        </div>
-      )}
-
-      {datasetRun && (
-        <div className="lab-test-results">
-          <div className="lab-test-results-heading">
-            <div>
-              <span className="lab-eyebrow">EXECUTION RESULTS</span>
-              <h2>Evaluation Summary</h2>
-            </div>
-
-            <span className={`lab-status ${getStatusClass(datasetRun.status)}`}>
-              {datasetRun.status}
+        <div className="lab-test-input-panel">
+          <div className="lab-panel-header">
+            <h3>Evaluation Configuration</h3>
+            <span className="lab-section-label">
+              Configure your experiment
             </span>
           </div>
 
-          <div className="lab-summary-grid">
-            <div className="lab-panel">
-              <span className="lab-section-label">Run ID</span>
-              <h2>#{datasetRun.id}</h2>
-            </div>
+          <div className="lab-form-group">
+            <label htmlFor="evaluation-dataset">
+              Select Dataset
+            </label>
 
-            <div className="lab-panel">
-              <span className="lab-section-label">Questions Evaluated</span>
-              <h2>{queryResults.length}</h2>
-            </div>
+            <select
+              id="evaluation-dataset"
+              className="lab-select"
+              value={selectedDataset}
+              onChange={(e) => {
+                setSelectedDataset(e.target.value);
+                setDatasetRun(null);
+              }}
+            >
+              <option value="">Choose a dataset</option>
 
-            <div className="lab-panel">
-              <span className="lab-section-label">Metrics Recorded</span>
-              <h2>{metrics.length}</h2>
-            </div>
-          </div>
+              {datasets.map((dataset) => (
+                <option key={dataset.id} value={dataset.id}>
+                  {dataset.name}
+                </option>
+              ))}
+            </select>
 
-          {metrics.length > 0 && (
-            <div className="lab-panel">
-              <div className="lab-panel-header">
-                <h3>Evaluation Metrics</h3>
-              </div>
-
-              <div className="lab-metric-grid">
-                {metrics.map((metric, index) => (
-                  <div className="lab-metric-item" key={metric.id || index}>
-                    <span>
-                      {metric.metric_name || metric.name || "Metric"}
-                    </span>
-                    <strong>
-                      {metric.value ?? metric.score ?? "N/A"}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {queryResults.length > 0 && (
-            <div className="lab-panel">
-              <div className="lab-panel-header">
-                <h3>Question Results</h3>
-                <span className="lab-section-label">
-                  {queryResults.length} results
-                </span>
-              </div>
-
-              <div className="lab-query-results">
-                {queryResults.map((result, index) => (
-                  <div className="lab-query-result" key={result.id || index}>
-                    <h4>
-                      Question {index + 1}
-                    </h4>
-
-                    <p>
-                      {result.question ||
-                        result.evaluation_case?.question ||
-                        `Evaluation case ${result.evaluation_case}`}
-                    </p>
-
-                    <span>
-                      Retrieved passages: {result.retrieved_count ?? 0}
-                    </span>
-
-                    {result.error && (
-                      <p className="lab-error">{result.error}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  );
-};
-
-const formatComparisonLabel = (key) => {
-  if (key === null || key === undefined || key === "") {
-    return "—";
-  }
-
-  return String(key)
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-};
-const renderComparisonValue = (value) => {
-  if (value === null || value === undefined) {
-    return <span className="lab-comparison-na">N/A</span>;
-  }
-
-  if (typeof value === "boolean") {
-    return value ? "Enabled" : "Disabled";
-  }
-
-  if (Array.isArray(value)) {
-    if (value.length === 0) return "No data available";
-
-    return (
-      <div className="lab-comparison-nested-list">
-        {value.map((item, index) => (
-          <div className="lab-comparison-nested-item" key={index}>
-            {renderComparisonValue(item)}
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  if (typeof value === "object") {
-    return (
-      <div className="lab-comparison-detail-grid">
-        {Object.entries(value).map(([key, nestedValue]) => (
-          <div className="lab-comparison-detail" key={key}>
-            <span>{formatComparisonLabel(key)}</span>
-            <strong>{renderComparisonValue(nestedValue)}</strong>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  return String(value);
-};
-const getComparisonMetrics = (analysis) => {
-  if (Array.isArray(analysis)) {
-    return analysis;
-  }
-
-  if (Array.isArray(analysis?.metrics)) {
-    return analysis.metrics;
-  }
-
-  if (analysis && typeof analysis === "object") {
-    return Object.values(analysis).filter(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        !Array.isArray(item) &&
-        ("metric_name" in item || "values" in item)
-    );
-  }
-
-  return [];
-};
-
-const formatComparisonNumber = (value) => {
-  if (value === null || value === undefined || value === "") {
-    return "—";
-  }
-
-  const number = Number(value);
-
-  if (!Number.isFinite(number)) {
-    return String(value);
-  }
-
-  return Number.isInteger(number)
-    ? String(number)
-    : number.toFixed(3);
-};
-
-const formatMetricName = (name) => {
-  const labels = {
-    recall_at_k: "Recall@K",
-    precision_at_k: "Precision@K",
-    hit_rate_at_k: "Hit Rate@K",
-    mrr: "Mean Reciprocal Rank",
-    ndcg_at_k: "nDCG@K",
-  };
-
-  return labels[name] || formatComparisonLabel(name);
-};
-
-const renderExperiments = () => (
-  <section className="lab-experiments-workspace">
-    <div className="lab-welcome">
-      <div>
-        <p className="lab-eyebrow">RAG ENGINEERING WORKSPACE</p>
-        <h1>Experiments</h1>
-        <p>
-          Compare evaluation runs and understand how different
-          retrieval configurations affect RAG performance.
-        </p>
-      </div>
-
-      <div className="lab-engine-status">
-        <span className="lab-status-dot" />
-        Experiment analysis
-      </div>
-    </div>
-
-    <div className="lab-panel lab-experiment-selection">
-      <div className="lab-panel-header">
-        <div>
-          <span className="lab-section-label">COMPARISON WORKSPACE</span>
-          <h2>Select Evaluation Runs</h2>
-        </div>
-
-        <span className="lab-test-count">
-          {selectedRuns.length} selected
-        </span>
-      </div>
-
-      <p className="lab-experiment-description">
-        Select at least two completed evaluation runs to compare
-        their retrieval configurations and performance.
-      </p>
-
-      
-<div className="lab-experiment-toolbar">
-  <div className="lab-experiment-search">
-    <span className="lab-search-icon">⌕</span>
-    <input
-      type="text"
-      placeholder="Search by run ID, dataset or strategy..."
-      value={experimentSearch}
-      onChange={(e) => setExperimentSearch(e.target.value)}
-    />
-    {experimentSearch && (
-      <button
-        type="button"
-        onClick={() => setExperimentSearch("")}
-      >
-        Clear
-      </button>
-    )}
-  </div>
-
-  <span className="lab-experiment-total">
-    {completedRuns.length} completed runs
-  </span>
-</div>
-
-{loading ? (
-  <div className="lab-empty-state">
-    Loading evaluation runs...
-  </div>
-) : (
-  <div className="lab-experiment-run-list">
-    {completedRuns
-      .filter((run) => {
-        const dataset = datasets.find(
-          (item) => item.id === run.dataset
-        );
-
-        const searchText = [
-          run.id,
-          run.configuration?.strategy,
-          dataset?.name,
-          run.status,
-        ]
-          .join(" ")
-          .toLowerCase();
-
-        return searchText.includes(
-          experimentSearch.trim().toLowerCase()
-        );
-      })
-      .map((run) => {
-        const dataset = datasets.find(
-          (item) => item.id === run.dataset
-        );
-
-        const isSelected = selectedRuns.includes(run.id);
-
-        return (
-          <label
-            className={`lab-experiment-run ${
-              isSelected ? "selected" : ""
-            }`}
-            key={run.id}
-          >
-            <input
-              type="checkbox"
-              checked={isSelected}
-              onChange={() => toggleRunSelection(run.id)}
-            />
-
-            <div className="lab-experiment-run-info">
-              <div className="lab-experiment-run-title">
-                <h3>Run #{run.id}</h3>
-
-                <span className="lab-run-status lab-status-completed">
-                  Completed
-                </span>
-              </div>
-
-              <p>
-                {run.configuration?.strategy || "Unknown strategy"}
-                <span className="lab-run-separator">·</span>
-                {dataset?.name || `Dataset #${run.dataset}`}
+            {selectedDatasetInfo && (
+              <p className="lab-field-hint">
+                Selected: {selectedDatasetInfo.name}
               </p>
+            )}
+          </div>
+
+          <div className="lab-form-group">
+            <label htmlFor="evaluation-strategy">
+              Retrieval Strategy
+            </label>
+
+            <select
+              id="evaluation-strategy"
+              className="lab-select"
+              value={datasetStrategy}
+              onChange={(e) => {
+                setDatasetStrategy(e.target.value);
+                setDatasetRun(null);
+              }}
+            >
+              <option value="semantic">Semantic Retrieval</option>
+              <option value="lexical">Lexical Retrieval</option>
+              <option value="hybrid">Hybrid Retrieval</option>
+            </select>
+          </div>
+
+          <div className="lab-test-controls">
+            <div className="lab-test-topk">
+              <label htmlFor="evaluation-topk">Top K</label>
+              <select
+                id="evaluation-topk"
+                className="lab-select"
+                value={datasetTopK}
+                onChange={(e) => {
+                  setDatasetTopK(Number(e.target.value));
+                  setDatasetRun(null);
+                }}
+              >
+                {[3, 5, 8, 10, 15, 20].map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
             </div>
-          </label>
-        );
-      })}
-
-    {completedRuns.filter((run) => {
-      const dataset = datasets.find(
-        (item) => item.id === run.dataset
-      );
-
-      return [
-        run.id,
-        run.configuration?.strategy,
-        dataset?.name,
-        run.status,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(experimentSearch.trim().toLowerCase());
-    }).length === 0 && (
-      <div className="lab-empty-state">
-        <h3>No matching evaluation runs</h3>
-        <p>Try another run ID, dataset or retrieval strategy.</p>
-      </div>
-    )}
-  </div>
-)}
-
-
-     <div className="lab-experiment-selection-footer">
-  <span>
-    {selectedRuns.length < 2
-      ? "Select at least 2 runs to compare."
-      : `${selectedRuns.length} evaluation runs selected.`}
-  </span>
-
-  <div className="lab-experiment-actions">
-    <button
-      type="button"
-      className="lab-text-button"
-      onClick={() => {
-        setSelectedRuns([]);
-        setComparisonResults(null);
-        setComparisonError("");
-      }}
-      disabled={selectedRuns.length === 0 || comparisonLoading}
-    >
-      Clear selection
-    </button>
-
-    <button
-      type="button"
-      className="lab-primary-button"
-      onClick={handleCompareRuns}
-      disabled={selectedRuns.length < 2 || comparisonLoading}
-    >
-      {comparisonLoading ? "Comparing..." : "Compare Experiments"}
-    </button>
-  </div>
-</div>
-
-{comparisonError && (
-  <div className="lab-error">
-    <span>!</span>
-    {comparisonError}
-  </div>
-)}
-{comparisonLoading && (
-  <div className="lab-panel lab-comparison-loading">
-    Comparing evaluation runs...
-  </div>
-)}
-
-{comparisonResults && (
-  <section className="lab-comparison-dashboard">
-
-    {/* Comparison heading */}
-    <div className="lab-comparison-heading">
-      <div>
-        <span className="lab-section-label">
-          EXPERIMENT ANALYSIS
-        </span>
-        <h2>Comparison Overview</h2>
-        <p>
-          Review the configurations and evaluation analysis
-          of your selected runs.
-        </p>
-      </div>
-
-      <span className="lab-comparison-run-count">
-        {comparisonResults.runs?.length || 0} runs compared
-      </span>
-    </div>
-
-    {/* Summary */}
-    <div className="lab-comparison-summary">
-      <div className="lab-comparison-summary-card">
-        <span>RUNS COMPARED</span>
-        <h3>{comparisonResults.runs?.length || 0}</h3>
-      </div>
-
-      <div className="lab-comparison-summary-card">
-        <span>DATASET</span>
-        <h3>
-          {comparisonResults.runs?.[0]?.dataset?.name || "—"}
-        </h3>
-      </div>
-
-      <div className="lab-comparison-summary-card">
-        <span>COMPARISON STATUS</span>
-        <h3>Completed</h3>
-      </div>
-    </div>
-
-    {/* Configuration comparison */}
-    <div className="lab-panel lab-comparison-config">
-      <div className="lab-panel-header">
-        <div>
-          <span className="lab-section-label">
-            CONFIGURATION
-          </span>
-          <h2>Side-by-side comparison</h2>
-        </div>
-      </div>
-
-      <div
-        className="lab-comparison-config-grid"
-        style={{
-          gridTemplateColumns:
-            `repeat(${Math.max(comparisonResults.runs?.length || 1, 1)}, minmax(0, 1fr))`,
-        }}
-      >
-        {comparisonResults.runs?.map((run) => (
-          <article className="lab-comparison-run-card" key={run.run_id}>
-            <div className="lab-comparison-run-card-header">
-              <div>
-                <span className="lab-section-label">EVALUATION RUN</span>
-                <h3>#{run.run_id}</h3>
-              </div>
-
-              <span className={`lab-run-status ${getStatusClass(run.status)}`}>
-                {run.status}
-              </span>
-            </div>
-
-            <div className="lab-comparison-config-details">
-              <div>
-                <span>Dataset</span>
-                <strong>{run.dataset?.name || "—"}</strong>
-              </div>
-
-              <div>
-                <span>Strategy</span>
-                <strong>{run.configuration?.strategy || "—"}</strong>
-              </div>
-
-              <div>
-                <span>Top K</span>
-                <strong>{run.configuration?.top_k ?? "—"}</strong>
-              </div>
-
-              <div>
-                <span>Chunk Size</span>
-                <strong>{run.configuration?.chunk_size ?? "—"}</strong>
-              </div>
-
-              <div>
-                <span>Chunk Overlap</span>
-                <strong>{run.configuration?.chunk_overlap ?? "—"}</strong>
-              </div>
-
-              <div>
-                <span>Embedding Model</span>
-                <strong>{run.configuration?.embedding_model || "—"}</strong>
-              </div>
-
-              <div>
-                <span>Reranking</span>
-                <strong>
-                  {run.configuration?.retrieval_params?.rerank
-                    ? "Enabled"
-                    : "Disabled"}
-                </strong>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-    </div>
-
-    {/* Analysis */}
-    <div className="lab-panel lab-comparison-analysis">
-  <div className="lab-panel-header">
-    <div>
-      <span className="lab-section-label">
-        PERFORMANCE INSIGHTS
-      </span>
-      <h2>Performance Comparison</h2>
-    </div>
-
-    <span className="lab-test-count">
-      {getComparisonMetrics(comparisonResults.analysis).length} metrics
-    </span>
-  </div>
-
-  {getComparisonMetrics(comparisonResults.analysis).length > 0 ? (
-    <div className="lab-comparison-table-wrapper">
-      <table className="lab-comparison-table">
-        <thead>
-          <tr>
-            <th>Metric</th>
-            <th>K</th>
-
-            {comparisonResults.runs?.map((run) => (
-              <th key={run.run_id}>
-                Run #{run.run_id}
-              </th>
-            ))}
-
-            <th>Difference</th>
-            <th>Change (%)</th>
-            <th>Winner</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {getComparisonMetrics(comparisonResults.analysis).map(
-            (metric, index) => (
-              <tr key={metric.metric_name || index}>
-                <td className="lab-comparison-metric-name">
-                  {formatMetricName(metric.metric_name || "Metric")}
-                  {metric.direction && (
-                    <span>{metric.direction} is better</span>
-                  )}
-                </td>
-
-                <td>{metric.k ?? "—"}</td>
-
-                {comparisonResults.runs?.map((run) => {
-                  const value =
-                    metric.values?.[String(run.run_id)];
-
-                  return (
-                    <td
-                      key={run.run_id}
-                      className="lab-comparison-value"
-                    >
-                      {formatComparisonNumber(value)}
-                    </td>
-                  );
-                })}
-
-                <td>
-  <div className="lab-delta-cell">
-    <strong className="lab-delta-value">
-      {formatComparisonNumber(metric.difference)}
-    </strong>
-
-    <div className="lab-delta-track">
-      <div
-        className="lab-delta-pattern"
-        style={{
-          width: `${
-            metric.percentage_difference == null
-              ? 0
-              : Math.min(
-                  Math.abs(Number(metric.percentage_difference)),
-                  100
-                )
-          }%`,
-        }}
-      />
-    </div>
-  </div>
-</td>
-
-<td>
-  <span className="lab-delta-percentage">
-    {metric.percentage_difference == null
-      ? "—"
-      : `${formatComparisonNumber(
-          metric.percentage_difference
-        )}%`}
-  </span>
-</td>
-
-                <td>
-                  <span className="lab-comparison-winner">
-  {metric.winner === null || metric.winner === undefined
-    ? "—"
-    : String(metric.winner).toLowerCase() === "tie"
-      ? "Tie"
-      : formatComparisonLabel(metric.winner)}
-</span>
-                </td>
-              </tr>
-            )
-          )}
-        </tbody>
-      </table>
-    </div>
-  ) : (
-    <div className="lab-empty-state">
-      <h3>No comparison metrics available</h3>
-      <p>
-        The comparison API did not return metric records
-        for these evaluation runs.
-      </p>
-    </div>
-  )}
-</div>
-
-  </section>
-)}
-    </div>
-  </section>
-);
-const handleGenerateInsights = async () => {
-  if (selectedInsightRuns.length === 0) {
-    setInsightsError("Select at least one completed evaluation run.");
-    return;
-  }
-
-  try {
-    setInsightsLoading(true);
-    setInsightsError("");
-    setInsights(null);
-
-    const response = await authenticatedFetch("/ai-insights/", {
-      method: "POST",
-      body: JSON.stringify({
-        run_ids: selectedInsightRuns,
-      }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-  console.error("AI Insights API Error:", data);
-  throw new Error(data.error || data.detail || "Unable to generate AI insights.");
-}
-
-    setInsights(data.insights);
-  } catch (err) {
-    setInsightsError(
-      err.message || "AI Insights generation failed."
-    );
-  } finally {
-    setInsightsLoading(false);
-  }
-};
-
-
-const renderAIInsights = () => (
-  <section className="ai-insights-workspace">
-    <div className="ai-insights-heading">
-      <div>
-        <p className="lab-eyebrow">INTELLIGENCE & ANALYSIS</p>
-        <h1>AI Insights</h1>
-        <p>
-          Understand evaluation performance, identify weaknesses,
-          and discover opportunities to improve your RAG pipeline.
-        </p>
-      </div>
-
-      <div className="ai-insights-indicator">
-        <span className="lab-status-dot" />
-        AI Analysis Engine
-      </div>
-    </div>
-
-    <div className="ai-insights-layout">
-      <div className="ai-insights-input">
-        <div className="ai-insights-section-heading">
-          <span className="lab-section-label">01 / INPUT</span>
-          <h2>Choose evaluation runs</h2>
-          <p>
-            Select one run for performance analysis or multiple
-            runs for comparative insights.
-          </p>
-        </div>
-
-        <div className="ai-insights-run-list">
-          {loading ? (
-            <div className="lab-empty-state">
-              Loading evaluation runs...
-            </div>
-          ) : completedRuns.length === 0 ? (
-            <div className="lab-empty-state">
-              No completed evaluation runs available.
-            </div>
-          ) : (
-            completedRuns.map((run) => {
-              const dataset = datasets.find(
-                (item) => item.id === run.dataset
-              );
-
-              const selected = selectedInsightRuns.includes(run.id);
-
-              return (
-                <label
-                  key={run.id}
-                  className={`ai-insights-run ${
-                    selected ? "selected" : ""
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    onChange={() => {
-                      setSelectedInsightRuns((previous) =>
-                        previous.includes(run.id)
-                          ? previous.filter((id) => id !== run.id)
-                          : [...previous, run.id]
-                      );
-
-                      setInsights(null);
-                      setInsightsError("");
-                    }}
-                  />
-
-                  <span className="ai-insights-run-check">
-                    {selected ? "✓" : ""}
-                  </span>
-
-                  <div className="ai-insights-run-details">
-                    <strong>Run #{run.id}</strong>
-                    <span>
-                      {run.configuration?.strategy || "Unknown strategy"}
-                      {" · "}
-                      {dataset?.name || `Dataset #${run.dataset}`}
-                    </span>
-                  </div>
-
-                  <span className="ai-insights-run-status">
-                    Completed
-                  </span>
+            {(datasetStrategy === "lexical" ||
+              datasetStrategy === "hybrid") && (
+              <div className="lab-test-topk">
+                <label htmlFor="evaluation-lexical-engine">
+                  Lexical Engine
                 </label>
-              );
-            })
-          )}
-        </div>
+                <select
+                  id="evaluation-lexical-engine"
+                  className="lab-select"
+                  value={datasetLexicalEngine}
+                  onChange={(e) => {
+                    setDatasetLexicalEngine(e.target.value);
+                    setDatasetRun(null);
+                  }}
+                >
+                  <option value="bm25">BM25</option>
+                  <option value="postgres_fts">Postgres FTS</option>
+                </select>
+              </div>
+            )}
 
-        <div className="ai-insights-selection-footer">
-          <span>{selectedInsightRuns.length} runs selected</span>
+            <label className="lab-checkbox-label">
+              <input
+                type="checkbox"
+                checked={datasetRerank}
+                onChange={(e) => {
+                  setDatasetRerank(e.target.checked);
+                  setDatasetRun(null);
+                }}
+              />
+              Enable reranking
+            </label>
+          </div>
+
+          {datasetError && (
+            <div className="lab-error">{datasetError}</div>
+          )}
 
           <button
-            type="button"
-            className="lab-text-button"
-            onClick={() => {
-              setSelectedInsightRuns([]);
-              setInsights(null);
-              setInsightsError("");
-            }}
-            disabled={selectedInsightRuns.length === 0 || insightsLoading}
+            className="lab-primary-button"
+            onClick={handleRunDatasetEvaluation}
+            disabled={datasetLoading || !selectedDataset}
           >
-            Clear selection
+            {datasetLoading
+              ? "Running Evaluation..."
+              : "Run Dataset Evaluation"}
           </button>
         </div>
 
-        {insightsError && (
+        {datasetLoading && (
+          <div className="lab-test-loading">
+            <div className="lab-test-loader" />
+            <p>Evaluating dataset. This may take a while.</p>
+          </div>
+        )}
+
+        {datasetRun && (
+          <div className="lab-test-results">
+            <div className="lab-test-results-heading">
+              <div>
+                <span className="lab-eyebrow">EXECUTION RESULTS</span>
+                <h2>Evaluation Summary</h2>
+              </div>
+
+              <span className={`lab-status ${getStatusClass(datasetRun.status)}`}>
+                {datasetRun.status}
+              </span>
+            </div>
+
+            <div className="lab-summary-grid">
+              <div className="lab-panel">
+                <span className="lab-section-label">Run ID</span>
+                <h2>#{datasetRun.id}</h2>
+              </div>
+
+              <div className="lab-panel">
+                <span className="lab-section-label">Questions Evaluated</span>
+                <h2>{queryResults.length}</h2>
+              </div>
+
+              <div className="lab-panel">
+                <span className="lab-section-label">Metrics Recorded</span>
+                <h2>{metrics.length}</h2>
+              </div>
+            </div>
+
+            {metrics.length > 0 && (
+              <div className="lab-panel">
+                <div className="lab-panel-header">
+                  <h3>Evaluation Metrics</h3>
+                </div>
+
+                <div className="lab-metric-grid">
+                  {metrics.map((metric, index) => (
+                    <div className="lab-metric-item" key={metric.id || index}>
+                      <span>
+                        {metric.metric_name || metric.name || "Metric"}
+                      </span>
+                      <strong>
+                        {metric.value ?? metric.score ?? "N/A"}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {queryResults.length > 0 && (
+              <div className="lab-panel">
+                <div className="lab-panel-header">
+                  <h3>Question Results</h3>
+                  <span className="lab-section-label">
+                    {queryResults.length} results
+                  </span>
+                </div>
+
+                <div className="lab-query-results">
+                  {queryResults.map((result, index) => (
+                    <div className="lab-query-result" key={result.id || index}>
+                      <h4>
+                        Question {index + 1}
+                      </h4>
+
+                      <p>
+                        {result.question ||
+                          result.evaluation_case?.question ||
+                          `Evaluation case ${result.evaluation_case}`}
+                      </p>
+
+                      <span>
+                        Retrieved passages: {result.retrieved_count ?? 0}
+                      </span>
+
+                      {result.error && (
+                        <p className="lab-error">{result.error}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const formatComparisonLabel = (key) => {
+    if (key === null || key === undefined || key === "") {
+      return "—";
+    }
+
+    return String(key)
+      .replaceAll("_", " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+  };
+  const renderComparisonValue = (value) => {
+    if (value === null || value === undefined) {
+      return <span className="lab-comparison-na">N/A</span>;
+    }
+
+    if (typeof value === "boolean") {
+      return value ? "Enabled" : "Disabled";
+    }
+
+    if (Array.isArray(value)) {
+      if (value.length === 0) return "No data available";
+
+      return (
+        <div className="lab-comparison-nested-list">
+          {value.map((item, index) => (
+            <div className="lab-comparison-nested-item" key={index}>
+              {renderComparisonValue(item)}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (typeof value === "object") {
+      return (
+        <div className="lab-comparison-detail-grid">
+          {Object.entries(value).map(([key, nestedValue]) => (
+            <div className="lab-comparison-detail" key={key}>
+              <span>{formatComparisonLabel(key)}</span>
+              <strong>{renderComparisonValue(nestedValue)}</strong>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    return String(value);
+  };
+  const getComparisonMetrics = (analysis) => {
+    if (Array.isArray(analysis)) {
+      return analysis;
+    }
+
+    if (Array.isArray(analysis?.metrics)) {
+      return analysis.metrics;
+    }
+
+    if (analysis && typeof analysis === "object") {
+      return Object.values(analysis).filter(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          !Array.isArray(item) &&
+          ("metric_name" in item || "values" in item)
+      );
+    }
+
+    return [];
+  };
+
+  const formatComparisonNumber = (value) => {
+    if (value === null || value === undefined || value === "") {
+      return "—";
+    }
+
+    const number = Number(value);
+
+    if (!Number.isFinite(number)) {
+      return String(value);
+    }
+
+    return Number.isInteger(number)
+      ? String(number)
+      : number.toFixed(3);
+  };
+
+  const formatMetricName = (name) => {
+    const labels = {
+      recall_at_k: "Recall@K",
+      precision_at_k: "Precision@K",
+      hit_rate_at_k: "Hit Rate@K",
+      mrr: "Mean Reciprocal Rank",
+      ndcg_at_k: "nDCG@K",
+    };
+
+    return labels[name] || formatComparisonLabel(name);
+  };
+
+  const renderExperiments = () => (
+    <section className="lab-experiments-workspace">
+      <div className="lab-welcome">
+        <div>
+          <p className="lab-eyebrow">RAG ENGINEERING WORKSPACE</p>
+          <h1>Experiments</h1>
+          <p>
+            Compare evaluation runs and understand how different
+            retrieval configurations affect RAG performance.
+          </p>
+        </div>
+
+        <div className="lab-engine-status">
+          <span className="lab-status-dot" />
+          Experiment analysis
+        </div>
+      </div>
+
+      <div className="lab-panel lab-experiment-selection">
+        <div className="lab-panel-header">
+          <div>
+            <span className="lab-section-label">COMPARISON WORKSPACE</span>
+            <h2>Select Evaluation Runs</h2>
+          </div>
+
+          <span className="lab-test-count">
+            {selectedRuns.length} selected
+          </span>
+        </div>
+
+        <p className="lab-experiment-description">
+          Select at least two completed evaluation runs to compare
+          their retrieval configurations and performance.
+        </p>
+
+
+        <div className="lab-experiment-toolbar">
+          <div className="lab-experiment-search">
+            <span className="lab-search-icon">⌕</span>
+            <input
+              type="text"
+              placeholder="Search by run ID, dataset or strategy..."
+              value={experimentSearch}
+              onChange={(e) => setExperimentSearch(e.target.value)}
+            />
+            {experimentSearch && (
+              <button
+                type="button"
+                onClick={() => setExperimentSearch("")}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <span className="lab-experiment-total">
+            {completedRuns.length} completed runs
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="lab-empty-state">
+            Loading evaluation runs...
+          </div>
+        ) : (
+          <div className="lab-experiment-run-list">
+            {completedRuns
+              .filter((run) => {
+                const searchText = [
+                  run.id,
+                  run.configuration?.strategy,
+                  run.dataset?.name,
+                  run.status,
+                ]
+                  .join(" ")
+                  .toLowerCase();
+
+                return searchText.includes(
+                  experimentSearch.trim().toLowerCase()
+                );
+              })
+              .map((run) => {
+                const isSelected = selectedRuns.includes(run.id);
+
+                return (
+                  <label
+                    className={`lab-experiment-run ${isSelected ? "selected" : ""
+                      }`}
+                    key={run.id}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleRunSelection(run.id)}
+                    />
+
+                    <div className="lab-experiment-run-info">
+                      <div className="lab-experiment-run-title">
+                        <h3>Run #{run.id}</h3>
+
+                        <span className="lab-run-status lab-status-completed">
+                          Completed
+                        </span>
+                      </div>
+
+                      <p>
+                        {run.configuration?.strategy || "Unknown strategy"}
+                        <span className="lab-run-separator">·</span>
+                        {run.dataset?.name ||
+                          `Dataset #${run.dataset?.id ?? "—"}`}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
+
+            {completedRuns.filter((run) => {
+              return [
+                run.id,
+                run.configuration?.strategy,
+                run.dataset?.name,
+                run.status,
+              ]
+                .join(" ")
+                .toLowerCase()
+                .includes(experimentSearch.trim().toLowerCase());
+            }).length === 0 && (
+                <div className="lab-empty-state">
+                  <h3>No matching evaluation runs</h3>
+                  <p>Try another run ID, dataset or retrieval strategy.</p>
+                </div>
+              )}
+          </div>
+        )}
+
+
+        <div className="lab-experiment-selection-footer">
+          <span>
+            {selectedRuns.length < 2
+              ? "Select at least 2 runs to compare."
+              : `${selectedRuns.length} evaluation runs selected.`}
+          </span>
+
+          <div className="lab-experiment-actions">
+            <button
+              type="button"
+              className="lab-text-button"
+              onClick={() => {
+                setSelectedRuns([]);
+                setComparisonResults(null);
+                setComparisonError("");
+              }}
+              disabled={selectedRuns.length === 0 || comparisonLoading}
+            >
+              Clear selection
+            </button>
+
+            <button
+              type="button"
+              className="lab-primary-button"
+              onClick={handleCompareRuns}
+              disabled={selectedRuns.length < 2 || comparisonLoading}
+            >
+              {comparisonLoading ? "Comparing..." : "Compare Experiments"}
+            </button>
+          </div>
+        </div>
+
+        {comparisonError && (
           <div className="lab-error">
             <span>!</span>
-            {insightsError}
+            {comparisonError}
+          </div>
+        )}
+        {comparisonLoading && (
+          <div className="lab-panel lab-comparison-loading">
+            Comparing evaluation runs...
           </div>
         )}
 
-        <button
-          className="lab-primary-button ai-insights-generate"
-          onClick={handleGenerateInsights}
-          disabled={
-            selectedInsightRuns.length === 0 ||
-            insightsLoading ||
-            loading
-          }
-        >
-          {insightsLoading
-            ? "Analyzing evaluation data..."
-            : "Generate AI Insights ↗"}
-        </button>
-      </div>
+        {comparisonResults && (
+          <section className="lab-comparison-dashboard">
 
-      <aside className="ai-insights-overview">
-        <span className="lab-section-label">02 / ANALYSIS SCOPE</span>
-        <h2>What AI will analyze</h2>
-        <p>
-          The report is generated from your saved evaluation
-          results and diagnosis records.
-        </p>
-
-        <div className="ai-insights-scope-item">
-          <span>01</span>
-          <div>
-            <strong>Performance Analysis</strong>
-            <p>Interpretation of recorded evaluation metrics.</p>
-          </div>
-        </div>
-
-        <div className="ai-insights-scope-item">
-          <span>02</span>
-          <div>
-            <strong>Failure Analysis</strong>
-            <p>Patterns and impact of diagnosed failures.</p>
-          </div>
-        </div>
-
-        <div className="ai-insights-scope-item">
-          <span>03</span>
-          <div>
-            <strong>Experiment Insights</strong>
-            <p>Comparisons between selected evaluation runs.</p>
-          </div>
-        </div>
-
-        <div className="ai-insights-scope-item">
-          <span>04</span>
-          <div>
-            <strong>Recommendations</strong>
-            <p>Evidence-based suggestions for improvement.</p>
-          </div>
-        </div>
-      </aside>
-    </div>
-
-    {insightsLoading && (
-      <div className="lab-panel ai-insights-loading">
-        <div className="lab-test-loader" />
-        <h3>Analyzing your RAG evaluation data</h3>
-        <p>
-          AI is interpreting metrics, identifying failure patterns
-          and preparing recommendations.
-        </p>
-      </div>
-    )}
-
-    
-{insights && (
-  <div className="ai-insights-report">
-    <div className="ai-insights-report-header">
-      <div>
-        <span className="lab-section-label">GENERATED REPORT</span>
-        <h2>Evaluation Insights</h2>
-        <p>{insights.summary}</p>
-      </div>
-      <span className="ai-insights-report-status">Analysis complete</span>
-    </div>
-
-    <div className="ai-insights-report-grid">
-      <section className="ai-insights-report-card">
-        <span className="lab-section-label">01 / PERFORMANCE</span>
-        <h3>Performance Analysis</h3>
-
-        {insights.performance_analysis?.length ? (
-          insights.performance_analysis.map((item, index) => (
-            <article key={index} className="ai-insights-report-item">
-              <h4>{item.title}</h4>
-              <p>{item.observation}</p>
-              <div className="ai-insights-interpretation">
-                <strong>Interpretation</strong>
-                <p>{item.interpretation}</p>
+            {/* Comparison heading */}
+            <div className="lab-comparison-heading">
+              <div>
+                <span className="lab-section-label">
+                  EXPERIMENT ANALYSIS
+                </span>
+                <h2>Comparison Overview</h2>
+                <p>
+                  Review the configurations and evaluation analysis
+                  of your selected runs.
+                </p>
               </div>
-            </article>
-          ))
-        ) : (
-          <p className="ai-insights-empty">No performance analysis available.</p>
-        )}
-      </section>
 
-      <section className="ai-insights-report-card">
-        <span className="lab-section-label">02 / DIAGNOSIS</span>
-        <h3>Failure Analysis</h3>
+              <span className="lab-comparison-run-count">
+                {comparisonResults.runs?.length || 0} runs compared
+              </span>
+            </div>
 
-        {insights.failure_analysis?.length ? (
-          insights.failure_analysis.map((item, index) => (
-            <article key={index} className="ai-insights-report-item">
-              <h4>{item.failure_type?.replaceAll("_", " ")}</h4>
-              <p>{item.observation}</p>
-              <div className="ai-insights-interpretation">
-                <strong>Impact</strong>
-                <p>{item.impact}</p>
+            {/* Summary */}
+            <div className="lab-comparison-summary">
+              <div className="lab-comparison-summary-card">
+                <span>RUNS COMPARED</span>
+                <h3>{comparisonResults.runs?.length || 0}</h3>
               </div>
-            </article>
-          ))
-        ) : (
-          <p className="ai-insights-empty">No failure analysis available.</p>
-        )}
-      </section>
 
-      <section className="ai-insights-report-card">
-        <span className="lab-section-label">03 / COMPARISON</span>
-        <h3>Experiment Insights</h3>
-
-        {insights.experiment_insights?.length ? (
-          insights.experiment_insights.map((item, index) => (
-            <article key={index} className="ai-insights-report-item">
-              <h4>{item.title}</h4>
-              <p>{item.observation}</p>
-              <div className="ai-insights-interpretation">
-                <strong>Interpretation</strong>
-                <p>{item.interpretation}</p>
+              <div className="lab-comparison-summary-card">
+                <span>DATASET</span>
+                <h3>
+                  {comparisonResults.runs?.[0]?.dataset?.name || "—"}
+                </h3>
               </div>
-            </article>
-          ))
-        ) : (
-          <p className="ai-insights-empty">
-            No experiment comparison insights available.
-          </p>
-        )}
-      </section>
 
-      <section className="ai-insights-report-card">
-        <span className="lab-section-label">04 / NEXT STEPS</span>
-        <h3>Recommendations</h3>
+              <div className="lab-comparison-summary-card">
+                <span>COMPARISON STATUS</span>
+                <h3>Completed</h3>
+              </div>
+            </div>
 
-        {insights.recommendations?.length ? (
-          insights.recommendations.map((item, index) => (
-            <article key={index} className="ai-insights-recommendation">
-              <div className="ai-insights-recommendation-heading">
-                <h4>{item.title}</h4>
-                <span className={`ai-insights-priority ${item.priority}`}>
-                  {item.priority}
+            {/* Configuration comparison */}
+            <div className="lab-panel lab-comparison-config">
+              <div className="lab-panel-header">
+                <div>
+                  <span className="lab-section-label">
+                    CONFIGURATION
+                  </span>
+                  <h2>Side-by-side comparison</h2>
+                </div>
+              </div>
+
+              <div
+                className="lab-comparison-config-grid"
+                style={{
+                  gridTemplateColumns:
+                    `repeat(${Math.max(comparisonResults.runs?.length || 1, 1)}, minmax(0, 1fr))`,
+                }}
+              >
+                {comparisonResults.runs?.map((run) => (
+                  <article className="lab-comparison-run-card" key={run.run_id}>
+                    <div className="lab-comparison-run-card-header">
+                      <div>
+                        <span className="lab-section-label">EVALUATION RUN</span>
+                        <h3>#{run.run_id}</h3>
+                      </div>
+
+                      <span className={`lab-run-status ${getStatusClass(run.status)}`}>
+                        {run.status}
+                      </span>
+                    </div>
+
+                    <div className="lab-comparison-config-details">
+                      <div>
+                        <span>Dataset</span>
+                        <strong>{run.dataset?.name || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Strategy</span>
+                        <strong>{run.configuration?.strategy || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Top K</span>
+                        <strong>{run.configuration?.top_k ?? "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Chunk Size</span>
+                        <strong>{run.configuration?.chunk_size ?? "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Chunk Overlap</span>
+                        <strong>{run.configuration?.chunk_overlap ?? "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Embedding Model</span>
+                        <strong>{run.configuration?.embedding_model || "—"}</strong>
+                      </div>
+
+                      <div>
+                        <span>Reranking</span>
+                        <strong>
+                          {run.configuration?.retrieval_params?.rerank
+                            ? "Enabled"
+                            : "Disabled"}
+                        </strong>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+
+            {/* Analysis */}
+            <div className="lab-panel lab-comparison-analysis">
+              <div className="lab-panel-header">
+                <div>
+                  <span className="lab-section-label">
+                    PERFORMANCE INSIGHTS
+                  </span>
+                  <h2>Performance Comparison</h2>
+                </div>
+
+                <span className="lab-test-count">
+                  {getComparisonMetrics(comparisonResults.analysis).length} metrics
                 </span>
               </div>
-              <p>{item.reason}</p>
-            </article>
-          ))
-        ) : (
-          <p className="ai-insights-empty">No recommendations available.</p>
-        )}
-      </section>
-    </div>
-  </div>
-)}
 
-  </section>
-);
+              {getComparisonMetrics(comparisonResults.analysis).length > 0 ? (
+                <div className="lab-comparison-table-wrapper">
+                  <table className="lab-comparison-table">
+                    <thead>
+                      <tr>
+                        <th>Metric</th>
+                        <th>K</th>
+
+                        {comparisonResults.runs?.map((run) => (
+                          <th key={run.run_id}>
+                            Run #{run.run_id}
+                          </th>
+                        ))}
+
+                        <th>Difference</th>
+                        <th>Change (%)</th>
+                        <th>Winner</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {getComparisonMetrics(comparisonResults.analysis).map(
+                        (metric, index) => (
+                          <tr key={metric.metric_name || index}>
+                            <td className="lab-comparison-metric-name">
+                              {formatMetricName(metric.metric_name || "Metric")}
+                              {metric.direction && (
+                                <span>{metric.direction} is better</span>
+                              )}
+                            </td>
+
+                            <td>{metric.k ?? "—"}</td>
+
+                            {comparisonResults.runs?.map((run) => {
+                              const value =
+                                metric.values?.[String(run.run_id)];
+
+                              return (
+                                <td
+                                  key={run.run_id}
+                                  className="lab-comparison-value"
+                                >
+                                  {formatComparisonNumber(value)}
+                                </td>
+                              );
+                            })}
+
+                            <td>
+                              <div className="lab-delta-cell">
+                                <strong className="lab-delta-value">
+                                  {formatComparisonNumber(metric.difference)}
+                                </strong>
+
+                                <div className="lab-delta-track">
+                                  <div
+                                    className="lab-delta-pattern"
+                                    style={{
+                                      width: `${metric.percentage_difference == null
+                                        ? 0
+                                        : Math.min(
+                                          Math.abs(Number(metric.percentage_difference)),
+                                          100
+                                        )
+                                        }%`,
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            </td>
+
+                            <td>
+                              <span className="lab-delta-percentage">
+                                {metric.percentage_difference == null
+                                  ? "—"
+                                  : `${formatComparisonNumber(
+                                    metric.percentage_difference
+                                  )}%`}
+                              </span>
+                            </td>
+
+                            <td>
+                              <span className="lab-comparison-winner">
+                                {metric.winner === null || metric.winner === undefined
+                                  ? "—"
+                                  : String(metric.winner).toLowerCase() === "tie"
+                                    ? "Tie"
+                                    : formatComparisonLabel(metric.winner)}
+                              </span>
+                            </td>
+                          </tr>
+                        )
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="lab-empty-state">
+                  <h3>No comparison metrics available</h3>
+                  <p>
+                    The comparison API did not return metric records
+                    for these evaluation runs.
+                  </p>
+                </div>
+              )}
+            </div>
+
+          </section>
+        )}
+      </div>
+    </section>
+  );
+  const handleGenerateInsights = async () => {
+    if (selectedInsightRuns.length === 0) {
+      setInsightsError("Select at least one completed evaluation run.");
+      return;
+    }
+
+    try {
+      setInsightsLoading(true);
+      setInsightsError("");
+      setInsights(null);
+
+      const response = await authenticatedFetch("/ai-insights/", {
+        method: "POST",
+        body: JSON.stringify({
+          run_ids: selectedInsightRuns,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        console.error("AI Insights API Error:", data);
+        throw new Error(data.error || data.detail || "Unable to generate AI insights.");
+      }
+
+      setInsights(data.insights);
+    } catch (err) {
+      setInsightsError(
+        err.message || "AI Insights generation failed."
+      );
+    } finally {
+      setInsightsLoading(false);
+    }
+  };
+
+
+  const renderAIInsights = () => (
+    <section className="ai-insights-workspace">
+      <div className="ai-insights-heading">
+        <div>
+          <p className="lab-eyebrow">INTELLIGENCE & ANALYSIS</p>
+          <h1>AI Insights</h1>
+          <p>
+            Understand evaluation performance, identify weaknesses,
+            and discover opportunities to improve your RAG pipeline.
+          </p>
+        </div>
+
+        <div className="ai-insights-indicator">
+          <span className="lab-status-dot" />
+          AI Analysis Engine
+        </div>
+      </div>
+
+      <div className="ai-insights-layout">
+        <div className="ai-insights-input">
+          <div className="ai-insights-section-heading">
+            <span className="lab-section-label">01 / INPUT</span>
+            <h2>Choose evaluation runs</h2>
+            <p>
+              Select one run for performance analysis or multiple
+              runs for comparative insights.
+            </p>
+          </div>
+
+          <div className="ai-insights-run-list">
+            {loading ? (
+              <div className="lab-empty-state">
+                Loading evaluation runs...
+              </div>
+            ) : completedRuns.length === 0 ? (
+              <div className="lab-empty-state">
+                No completed evaluation runs available.
+              </div>
+            ) : (
+              completedRuns.map((run) => {
+                const selected = selectedInsightRuns.includes(run.id);
+
+                return (
+                  <label
+                    key={run.id}
+                    className={`ai-insights-run ${selected ? "selected" : ""
+                      }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => {
+                        setSelectedInsightRuns((previous) =>
+                          previous.includes(run.id)
+                            ? previous.filter((id) => id !== run.id)
+                            : [...previous, run.id]
+                        );
+
+                        setInsights(null);
+                        setInsightsError("");
+                      }}
+                    />
+
+                    <span className="ai-insights-run-check">
+                      {selected ? "✓" : ""}
+                    </span>
+
+                    <div className="ai-insights-run-details">
+                      <strong>Run #{run.id}</strong>
+                      <span>
+                        {run.configuration?.strategy || "Unknown strategy"}
+                        {" · "}
+                        {run.dataset?.name ||
+                          `Dataset #${run.dataset?.id ?? "—"}`}
+                      </span>
+                    </div>
+
+                    <span className="ai-insights-run-status">
+                      Completed
+                    </span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+
+          <div className="ai-insights-selection-footer">
+            <span>{selectedInsightRuns.length} runs selected</span>
+
+            <button
+              type="button"
+              className="lab-text-button"
+              onClick={() => {
+                setSelectedInsightRuns([]);
+                setInsights(null);
+                setInsightsError("");
+              }}
+              disabled={selectedInsightRuns.length === 0 || insightsLoading}
+            >
+              Clear selection
+            </button>
+          </div>
+
+          {insightsError && (
+            <div className="lab-error">
+              <span>!</span>
+              {insightsError}
+            </div>
+          )}
+
+          <button
+            className="lab-primary-button ai-insights-generate"
+            onClick={handleGenerateInsights}
+            disabled={
+              selectedInsightRuns.length === 0 ||
+              insightsLoading ||
+              loading
+            }
+          >
+            {insightsLoading
+              ? "Analyzing evaluation data..."
+              : "Generate AI Insights ↗"}
+          </button>
+        </div>
+
+        <aside className="ai-insights-overview">
+          <span className="lab-section-label">02 / ANALYSIS SCOPE</span>
+          <h2>What AI will analyze</h2>
+          <p>
+            The report is generated from your saved evaluation
+            results and diagnosis records.
+          </p>
+
+          <div className="ai-insights-scope-item">
+            <span>01</span>
+            <div>
+              <strong>Performance Analysis</strong>
+              <p>Interpretation of recorded evaluation metrics.</p>
+            </div>
+          </div>
+
+          <div className="ai-insights-scope-item">
+            <span>02</span>
+            <div>
+              <strong>Failure Analysis</strong>
+              <p>Patterns and impact of diagnosed failures.</p>
+            </div>
+          </div>
+
+          <div className="ai-insights-scope-item">
+            <span>03</span>
+            <div>
+              <strong>Experiment Insights</strong>
+              <p>Comparisons between selected evaluation runs.</p>
+            </div>
+          </div>
+
+          <div className="ai-insights-scope-item">
+            <span>04</span>
+            <div>
+              <strong>Recommendations</strong>
+              <p>Evidence-based suggestions for improvement.</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {insightsLoading && (
+        <div className="lab-panel ai-insights-loading">
+          <div className="lab-test-loader" />
+          <h3>Analyzing your RAG evaluation data</h3>
+          <p>
+            AI is interpreting metrics, identifying failure patterns
+            and preparing recommendations.
+          </p>
+        </div>
+      )}
+
+
+      {insights && (
+        <div className="ai-insights-report">
+          <div className="ai-insights-report-header">
+            <div>
+              <span className="lab-section-label">GENERATED REPORT</span>
+              <h2>Evaluation Insights</h2>
+              <p>{insights.summary}</p>
+            </div>
+            <span className="ai-insights-report-status">Analysis complete</span>
+          </div>
+
+          <div className="ai-insights-report-grid">
+            <section className="ai-insights-report-card">
+              <span className="lab-section-label">01 / PERFORMANCE</span>
+              <h3>Performance Analysis</h3>
+
+              {insights.performance_analysis?.length ? (
+                insights.performance_analysis.map((item, index) => (
+                  <article key={index} className="ai-insights-report-item">
+                    <h4>{item.title}</h4>
+                    <p>{item.observation}</p>
+                    <div className="ai-insights-interpretation">
+                      <strong>Interpretation</strong>
+                      <p>{item.interpretation}</p>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <p className="ai-insights-empty">No performance analysis available.</p>
+              )}
+            </section>
+
+            <section className="ai-insights-report-card">
+              <span className="lab-section-label">02 / DIAGNOSIS</span>
+              <h3>Failure Analysis</h3>
+
+              {insights.failure_analysis?.length ? (
+                insights.failure_analysis.map((item, index) => (
+                  <article key={index} className="ai-insights-report-item">
+                    <h4>{item.failure_type?.replaceAll("_", " ")}</h4>
+                    <p>{item.observation}</p>
+                    <div className="ai-insights-interpretation">
+                      <strong>Impact</strong>
+                      <p>{item.impact}</p>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <p className="ai-insights-empty">No failure analysis available.</p>
+              )}
+            </section>
+
+            <section className="ai-insights-report-card">
+              <span className="lab-section-label">03 / COMPARISON</span>
+              <h3>Experiment Insights</h3>
+
+              {insights.experiment_insights?.length ? (
+                insights.experiment_insights.map((item, index) => (
+                  <article key={index} className="ai-insights-report-item">
+                    <h4>{item.title}</h4>
+                    <p>{item.observation}</p>
+                    <div className="ai-insights-interpretation">
+                      <strong>Interpretation</strong>
+                      <p>{item.interpretation}</p>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <p className="ai-insights-empty">
+                  No experiment comparison insights available.
+                </p>
+              )}
+            </section>
+
+            <section className="ai-insights-report-card">
+              <span className="lab-section-label">04 / NEXT STEPS</span>
+              <h3>Recommendations</h3>
+
+              {insights.recommendations?.length ? (
+                insights.recommendations.map((item, index) => (
+                  <article key={index} className="ai-insights-recommendation">
+                    <div className="ai-insights-recommendation-heading">
+                      <h4>{item.title}</h4>
+                      <span className={`ai-insights-priority ${item.priority}`}>
+                        {item.priority}
+                      </span>
+                    </div>
+                    <p>{item.reason}</p>
+                  </article>
+                ))
+              ) : (
+                <p className="ai-insights-empty">No recommendations available.</p>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+    </section>
+  );
 
 
   return (
@@ -1897,16 +1869,15 @@ const renderAIInsights = () => (
       <main className="lab-page">
         {/* Lab navigation */}
         <div className="lab-navigation">
-          
-          
+
+
 
           <div className="lab-navigation-pills">
             {labTabs.map((tab) => (
               <button
                 key={tab.id}
-                className={`lab-nav-pill ${
-                  activeTab === tab.id ? "active" : ""
-                }`}
+                className={`lab-nav-pill ${activeTab === tab.id ? "active" : ""
+                  }`}
                 onClick={() => setActiveTab(tab.id)}
               >
                 {tab.label}

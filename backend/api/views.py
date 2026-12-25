@@ -8,17 +8,20 @@ from .serializers import (
     RegisterSerializer,
     LoginSerializer,
     DocumentSerializer,
-    DocumentVersionSerializer,
-    ChunkSerializer,
     DatasetSerializer,
     EvaluationCaseSerializer,
-    RunConfigurationSerializer,
-    EvaluationRunSerializer,
+    EvaluationRunComparisonRequestSerializer,
+    EvaluationRunCreateSerializer,
+    EvaluationRunDetailSerializer,
+    EvaluationRunSummarySerializer,
+    DocumentVersionSerializer,
+    ChunkSerializer
 )
 from rest_framework.permissions import IsAuthenticated,AllowAny
 import os
 from django.contrib.auth.models import User
 from django.db import IntegrityError,transaction
+from django.db.models import Prefetch
 from google.auth.transport import requests
 from google.oauth2 import id_token
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -26,27 +29,28 @@ import hashlib
 from rest_framework.parsers import MultiPartParser, FormParser
 from rag.models import Dataset, Document, DocumentVersion
 from .services.ingestion_service import start_document_ingestion
-from api.services.retrieval_service import retrieve_chunks 
-from api.services.ai_insights_service import run_ai_insights
+from api.services.retrieval_service import retrieve_chunks
 from rest_framework.decorators import api_view, permission_classes
 from api.services.rag_service import run_rag
+from api.services.experiment_comparison_service import (
+    analyze_metric_comparison,
+    compare_evaluation_runs,
+)
+from api.services.evaluation_execution_service import (
+    start_evaluation_run,
+)
 from rest_framework.exceptions import NotFound
 from django.shortcuts import render, get_object_or_404
 from rag.models import (
     Dataset,
-    Document,
-    DocumentVersion,
     EvaluationCase,
-    RunConfiguration,
     EvaluationRun,
+    QueryResult
 )
-from api.services.evaluation_runner_service import run_evaluation
-from api.services.experiment_comparison_service import (
-    compare_evaluation_runs,
-    analyze_metric_comparison,
-)
-from rest_framework.generics import RetrieveAPIView
+
+from api.services.ai_insights_service import run_ai_insights
 from api.services.test_lab_service import run_single_test
+
 
 def health_check(request):
     return JsonResponse({
@@ -367,10 +371,8 @@ def rag_view(request):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
-
 class DocumentDetailView(APIView):
     permission_classes = [IsAuthenticated]
-
     def get(self, request, pk):
         document = get_object_or_404(
             Document.objects.prefetch_related("versions__chunks"),
@@ -389,53 +391,10 @@ class DocumentDetailView(APIView):
 
     def delete(self, request, pk):
         document = get_object_or_404(Document, pk=pk)
+
         document.delete()
 
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-
-
-class DocumentChunkListView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, pk):
-        document = get_object_or_404(Document, pk=pk)
-
-        latest_version = (
-            document.versions
-            .order_by("-created_at")
-            .first()
-        )
-
-        if not latest_version:
-            return Response({
-                "document_id": document.id,
-                "version_id": None,
-                "status": "pending",
-                "chunks": [],
-            })
-
-        if latest_version.processing_status != "ready":
-            return Response({
-                "document_id": document.id,
-                "version_id": latest_version.id,
-                "status": latest_version.processing_status,
-                "chunks": [],
-            })
-
-        chunks = latest_version.chunks.order_by("chunk_index")
-
-        return Response({
-            "document_id": document.id,
-            "version_id": latest_version.id,
-            "status": latest_version.processing_status,
-            "total_chunks": chunks.count(),
-            "chunks": ChunkSerializer(
-                chunks,
-                many=True,
-            ).data,
-        })
 
 class DatasetListCreateView(APIView):
     permission_classes = [IsAuthenticated]
@@ -504,36 +463,35 @@ class EvaluationCaseListCreateView(APIView):
         )
 
 
-class RunConfigurationListCreateView(APIView):
+class EvaluationRunComparisonView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get(self, request):
-        configurations = RunConfiguration.objects.order_by("-created_at")
-
-        serializer = RunConfigurationSerializer(
-            configurations,
-            many=True,
-        )
-
-        return Response(serializer.data)
-
     def post(self, request):
-        serializer = RunConfigurationSerializer(
+        serializer = EvaluationRunComparisonRequestSerializer(
             data=request.data
         )
 
-        if serializer.is_valid():
-            configuration = serializer.save()
-
+        if not serializer.is_valid():
             return Response(
-                RunConfigurationSerializer(configuration).data,
-                status=status.HTTP_201_CREATED,
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        return Response(
-            serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        try:
+            runs = compare_evaluation_runs(
+                serializer.validated_data["run_ids"]
+            )
+        except ValueError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response({
+            "runs": runs,
+            "analysis": analyze_metric_comparison(runs),
+        })
+
 
 class EvaluationRunListCreateView(APIView):
     permission_classes = [IsAuthenticated]
@@ -542,162 +500,105 @@ class EvaluationRunListCreateView(APIView):
         runs = (
             EvaluationRun.objects
             .select_related("dataset", "configuration")
-            .prefetch_related("metric_results", "query_results")
+            .prefetch_related("metric_results")
             .order_by("-created_at")
         )
 
-        serializer = EvaluationRunSerializer(
-            runs,
-            many=True,
+        return Response(
+            EvaluationRunSummarySerializer(runs, many=True).data
         )
-
-        return Response(serializer.data)
 
     def post(self, request):
-        serializer = EvaluationRunSerializer(
-            data=request.data
-        )
+        serializer = EvaluationRunCreateSerializer(data=request.data)
 
-        if serializer.is_valid():
-            evaluation_run = serializer.save()
-
+        if not serializer.is_valid():
             return Response(
-                EvaluationRunSerializer(evaluation_run).data,
-                status=status.HTTP_201_CREATED,
+                serializer.errors,
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
+        evaluation_run = serializer.save()
+        start_evaluation_run(evaluation_run.id)
+
         return Response(
-            serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST,
+            EvaluationRunSummarySerializer(evaluation_run).data,
+            status=status.HTTP_202_ACCEPTED,
         )
 
-class EvaluationRunDetailView(RetrieveAPIView):
-    queryset = (
-        EvaluationRun.objects
-        .select_related(
-            "dataset",
-            "configuration",
-        )
-        .prefetch_related(
-            "metric_results",
-            "query_results",
-            "query_results__retrieved_passages",
-        )
-    )
 
-    serializer_class = EvaluationRunSerializer
-class EvaluationRunExecuteView(APIView):
+class EvaluationRunDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def post(self, request, pk):
+    def get(self, request, pk):
+        query_results = (
+            QueryResult.objects
+            .select_related(
+                "evaluation_case",
+                "failure_diagnosis",
+            )
+            .prefetch_related(
+                "retrieved_passages__chunk",
+            )
+            .order_by("id")
+        )
+
         evaluation_run = get_object_or_404(
-            EvaluationRun,
+            EvaluationRun.objects
+            .select_related("dataset", "configuration")
+            .prefetch_related(
+                "metric_results",
+                Prefetch(
+                    "query_results",
+                    queryset=query_results,
+                ),
+            ),
             pk=pk,
         )
 
-        if evaluation_run.status == "running":
-            return Response(
-                {"detail": "Evaluation is already running."},
-                status=status.HTTP_409_CONFLICT,
-            )
+        return Response(
+            EvaluationRunDetailSerializer(evaluation_run).data
+        )
 
-        if evaluation_run.status == "completed":
-            return Response(
-                {"detail": "Evaluation has already completed."},
-                status=status.HTTP_409_CONFLICT,
-            )
-
-        try:
-            evaluation_run = run_evaluation(evaluation_run)
-
-            return Response(
-                EvaluationRunSerializer(evaluation_run).data,
-                status=status.HTTP_200_OK,
-            )
-
-        except Exception as error:
-            evaluation_run.refresh_from_db()
-
-            return Response(
-                {
-                    "detail": "Evaluation execution failed.",
-                    "error": str(error),
-                    "run": EvaluationRunSerializer(evaluation_run).data,
-                },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-class EvaluationComparisonView(APIView):
+class DocumentChunkListView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def post(self, request):
-        run_ids = request.data.get("run_ids")
+    def get(self, request, pk):
+        document = get_object_or_404(Document, pk=pk)
 
-        if not isinstance(run_ids, list):
-            return Response(
-                {"detail": "run_ids must be a list."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        latest_version = (
+            document.versions
+            .order_by("-created_at")
+            .first()
+        )
 
-        try:
-            comparison_data = compare_evaluation_runs(run_ids)
-            analysis = analyze_metric_comparison(comparison_data)
+        if not latest_version:
+            return Response({
+                "document_id": document.id,
+                "version_id": None,
+                "status": "pending",
+                "chunks": [],
+            })
 
-            return Response(
-                {
-                    "runs": comparison_data,
-                    "analysis": analysis,
-                },
-                status=status.HTTP_200_OK,
-            )
+        if latest_version.processing_status != "ready":
+            return Response({
+                "document_id": document.id,
+                "version_id": latest_version.id,
+                "status": latest_version.processing_status,
+                "chunks": [],
+            })
 
-        except ValueError as error:
-            return Response(
-                {"detail": str(error)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        chunks = latest_version.chunks.order_by("chunk_index")
 
-
-class AIInsightsView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        run_ids = request.data.get("run_ids")
-
-        if not isinstance(run_ids, list) or not run_ids:
-            return Response(
-                {"detail": "run_ids must be a non-empty list."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            run_ids = [int(run_id) for run_id in run_ids]
-
-            if any(run_id <= 0 for run_id in run_ids):
-                raise ValueError
-
-            result = run_ai_insights(run_ids)
-
-            return Response(
-                result,
-                status=status.HTTP_200_OK,
-            )
-
-        except ValueError as error:
-            return Response(
-                {"detail": str(error)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        except Exception as error:
-            return Response(
-                {
-                    "detail": "AI Insights generation failed.",
-                    "error": str(error),
-                },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
+        return Response({
+            "document_id": document.id,
+            "version_id": latest_version.id,
+            "status": latest_version.processing_status,
+            "total_chunks": chunks.count(),
+            "chunks": ChunkSerializer(
+                chunks,
+                many=True,
+            ).data,
+        })
 
 class TestLabView(APIView):
     permission_classes = [IsAuthenticated]
@@ -767,6 +668,46 @@ class TestLabView(APIView):
             return Response(
                 {
                     "detail": "Test Lab execution failed.",
+                    "error": str(error),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+class AIInsightsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        run_ids = request.data.get("run_ids")
+
+        if not isinstance(run_ids, list) or not run_ids:
+            return Response(
+                {"detail": "run_ids must be a non-empty list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            run_ids = [int(run_id) for run_id in run_ids]
+
+            if any(run_id <= 0 for run_id in run_ids):
+                raise ValueError
+
+            result = run_ai_insights(run_ids)
+
+            return Response(
+                result,
+                status=status.HTTP_200_OK,
+            )
+
+        except ValueError as error:
+            return Response(
+                {"detail": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        except Exception as error:
+            return Response(
+                {
+                    "detail": "AI Insights generation failed.",
                     "error": str(error),
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
