@@ -1,50 +1,53 @@
+
 import { useState } from "react";
 import "./chat.css";
 
-
 import Navbar from "../../components/Navbar/Navbar";
-import Sidebar from "../../components/chat/sidebar/Sidebar";
+import AnswerReliability from "../../components/chat/AnswerReliability/AnswerReliability";
 import Greeting from "../../components/chat/Greeting/Greeting";
 import ChatInput from "../../components/chat/ChatInput/ChatInput";
 import Suggestions from "../../components/chat/Suggestions/Suggestions";
 import Footer from "../../components/Footer/Footer";
+
 function Chat() {
   const [hasSearched, setHasSearched] = useState(false);
-  const [chatSession, setChatSession] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [reliability, setReliability] = useState(null);
   const [suggestedPrompt, setSuggestedPrompt] = useState("");
 
-const handleNewChat = () => {
-  setHasSearched(false);
-  setSuggestedPrompt("");
-  setChatSession((previous) => previous + 1);
-};
-const handleSuggestionSelect = (prompt) => {
-  setSuggestedPrompt(prompt);
-};
+  const handleSuggestionSelect = (prompt) => {
+    setSuggestedPrompt(prompt);
+  };
 
   return (
     <div className="chat-page">
       <Navbar />
 
       <main className="chat-layout">
-        <Sidebar onNewChat={handleNewChat} />
 
+        {/* LEFT: Answer Reliability */}
+        <AnswerReliability
+          loading={loading}
+          reliability={reliability}
+        />
+
+        {/* RIGHT: Chat */}
         <section className="chat-content">
-          {!hasSearched ? (
+          {!hasSearched && (
             <>
               <Greeting />
               <Suggestions onSelectPrompt={handleSuggestionSelect} />
             </>
-          ) : null}
+          )}
 
-         
-
-<ChatInput
-  key={chatSession}
-  onSearch={() => setHasSearched(true)}
-  suggestedPrompt={suggestedPrompt}
-/>
+          <ChatInput
+            onSearch={() => setHasSearched(true)}
+            suggestedPrompt={suggestedPrompt}
+            onLoadingChange={setLoading}
+            onReliabilityUpdate={setReliability}
+          />
         </section>
+
       </main>
 
       <Footer />
