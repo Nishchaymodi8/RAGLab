@@ -1,0 +1,165 @@
+# RAGLab Handoff: Phase 1 Cleanup + Phase 4.8 (Lab UI) + Phase 4.9 (AI Insights)
+
+**Task / Issue:** Complete Phase 1 frontend cleanup, Phase 4.8 (Lab UI), and Phase 4.9 (AI Insights)
+
+---
+
+## 1. Completed
+
+### A. Phase 1 Frontend Cleanup
+
+- **Navbar (`Navbar.jsx`):** Fixed the `NavNavLink` typo and switched all navigation links to `<NavLink>` so the active yellow highlight follows the current route automatically. Also fixed `class="loader"` to `className="loader"`.
+
+- **Settings (`Settings.jsx`):** Confirmed the `useNavigate()` logout fix redirects cleanly to `/`. Aligned retrieval strategy values with the backend (`semantic`, `lexical`, `hybrid`), added a `rerank` toggle, and persisted all RAG defaults to `localStorage` under `raglab_settings`.
+
+- **Chat Input (`ChatInput.jsx`):** Updated `handleSend()` to read `strategy`, `top_k`, and `rerank` from `localStorage` (`raglab_settings`) instead of using hardcoded values.
+
+### B. Phase 4.8 — Lab UI (`Lab.jsx` & `Lab.css`)
+
+- **Live Overview Cards:** Wired `Lab.jsx` to fetch real data in parallel from `GET /api/documents/`, `GET /api/datasets/`, and `GET /api/evaluation-runs/` to populate **Latest Run**, **Documents**, **Chunks**, **Retrieval Latency**, and **Best Method**.
+
+- **Run Evaluation Form:** Added a form (`Dataset`, `Strategy`, `Lexical Engine`, `Top K`, and a larger yellow-accented `Rerank` checkbox) that calls `POST /api/evaluation-runs/` and auto-polls every 2 seconds while any run is `pending` or `running`.
+
+- **Evaluation Runs History & Inspector:** Added a clickable run history table. Selecting a run fetches `GET /api/evaluation-runs/<id>/` and displays each case's question, latency, generated answer, failure diagnosis badge/reason, and retrieved passages with rank and score.
+
+- **Run Comparison Table:** Added checkboxes on completed runs and a **Compare Selected (2/2)** button wired to `POST /api/evaluation-runs/compare/`, displaying metric values, differences, percentage change, and winners.
+
+- **Auto-refresh & Cleanup:** Removed the duplicate `Selected Run Details` header and added an effect to auto-refresh the Inspector panel once a running evaluation flips to `completed`.
+
+### C. Phase 4.9 — AI Insights (Backend + Frontend)
+
+- **Service (`backend/api/services/insights_service.py`):** Created `generate_run_insights(evaluation_run)` which summarizes a completed run's `MetricResult` and `FailureDiagnosis` counts and calls local Ollama (`qwen3.5:4b` at `http://localhost:11434/api/generate`) to return _What worked well_, _Main bottleneck_, and _Recommended next experiments_. No database migrations were required.
+
+- **API Endpoint (`backend/api/views.py` & `backend/api/urls.py`):** Added `EvaluationRunInsightsView` at `POST /api/evaluation-runs/<int:pk>/insights/` (requires authentication; returns `400` if run is not `completed`).
+
+- **Frontend Integration (`Lab.jsx` & `Lab.css`):** Added a **Generate AI Insights** button inside **Selected Run Details** and rendered the Markdown response in an **AI Insights** card using `react-markdown`.
+
+- **Tests (`backend/api/tests_insights.py`):** Added unit tests verifying that incomplete runs return `400` and completed runs return `200` with mocked insights output.
+
+---
+
+## 2. Files Changed
+
+**Frontend:**
+
+- `frontend/src/components/Navbar/Navbar.jsx`
+- `frontend/src/pages/Settings/Settings.jsx`
+- `frontend/src/components/ChatInput/ChatInput.jsx`
+- `frontend/src/pages/Lab/Lab.jsx`
+- `frontend/src/pages/Lab/Lab.css`
+
+**Backend:**
+
+- `backend/api/services/insights_service.py` _(new)_
+- `backend/api/views.py`
+- `backend/api/urls.py`
+- `backend/api/tests_insights.py` _(new)_
+
+---
+
+## 3. Interfaces & Contracts Changed
+
+- **New Endpoint:** `POST /api/evaluation-runs/<int:pk>/insights/`
+- Auth: Required (`IsAuthenticated`)
+- Response (`200 OK`): `{ "run_id": <int>, "insights": "<markdown string>" }`
+- Error (`400 Bad Request`): Returned if `evaluation_run.status != "completed"`.
+
+- **Local Storage Key:** `raglab_settings` stores `{ strategy, rerank, top_k, chunk_size, chunk_overlap }` for Chat defaults.
+- **Database / Migrations:** No model changes or migrations required.
+
+---
+
+## 4. How to Test & Seed a Dataset on Your Machine
+
+Since there is no dataset-upload UI on `/lab` yet, use the Django shell to create a test dataset before running evaluations.
+
+### Step 1: Make sure Ollama is running
+
+In a terminal:
+
+```powershell
+ollama --version
+
+```
+
+Confirm `qwen3.5:4b` is available locally.
+
+### Step 2: Run backend tests for the new Insights endpoint
+
+From `backend/` (using the project's Python 3.12 virtual environment):
+
+```powershell
+..\.venv\Scripts\python.exe manage.py test api.tests_insights
+
+```
+
+### Step 3: Seed a test dataset via Django shell
+
+From `backend/`:
+
+```powershell
+..\.venv\Scripts\python.exe manage.py shell
+
+```
+
+Paste:
+
+```python
+from rag.models import Dataset, EvaluationCase, EvaluationCaseRelevance, Chunk
+
+dataset = Dataset.objects.create(
+    name="Quick Test Dataset",
+    description="Seed dataset for testing Lab UI",
+    version="1.0",
+)
+
+case = EvaluationCase.objects.create(
+    dataset=dataset,
+    question="What is this document about?",
+    expected_answer="Summarize a key fact from your uploaded document here.",
+    category="general",
+    difficulty="easy",
+)
+
+# Note: linking a random chunk (e.g. Chunk.objects.first()) will cause Recall@5 = 0.0
+# and trigger "retrieval_failure". Link a genuinely relevant chunk from your document
+# for realistic metric scores.
+first_chunk = Chunk.objects.first()
+if first_chunk:
+    EvaluationCaseRelevance.objects.create(
+        evaluation_case=case,
+        chunk=first_chunk,
+        relevance_label=1,
+    )
+
+print(f"Created Dataset #{dataset.id} with Case #{case.id}")
+exit()
+
+```
+
+### Step 4: Verify in the browser (`/lab`)
+
+1. Open `http://localhost:5173/lab` (with both Django and Vite running).
+2. Confirm **Documents** and **Chunks** overview cards show live counts.
+3. Select `Quick Test Dataset (v1.0)`, pick a strategy, and click **Run Evaluation**.
+4. Wait for the status pill to flip from `Running` to `Completed` (polls every 2s). Note: Ollama generation on CPU can take 30–90+ seconds.
+5. Run a second evaluation with a different strategy, check both completed runs, and click **Compare Selected (2/2)**.
+6. Click a completed run and click **Generate AI Insights** to verify the Markdown summary card appears.
+
+---
+
+## 5. Technical Decisions & Known Notes
+
+- **Ground-truth chunk warning:** During testing, linking `Chunk.objects.first()` (usually header/boilerplate text) as the expected chunk caused every strategy to report `Recall@5: 0.000` and `retrieval_failure`, even when the generated answer was accurate. Updating `EvaluationCaseRelevance` to point to a genuinely relevant retrieved chunk fixed the scores.
+- **No new dependencies or migrations:** Reused existing `MetricResult`, `FailureDiagnosis`, `react-markdown`, and local Ollama (`qwen3.5:4b`).
+
+---
+
+## 6. Remaining Work & Suggested Next Step
+
+- **Dataset & Case Creation UI:** Add a form/modal in `Lab.jsx` calling `POST /api/datasets/` and `POST /api/evaluation-cases/` so test datasets don't need to be created via the Django shell.
+- **Phase 5 & 6:** Run systematic comparisons across `semantic`, `lexical`, `hybrid`, and `rerank` on a real multi-question dataset.
+- **Phase 10:** Add visual charts for retrieval metrics, answer quality, and failure distribution.
+- **What to review:** `backend/api/services/insights_service.py`, the new `EvaluationRunInsightsView`, and the polling/comparison flow in `frontend/src/pages/Lab/Lab.jsx`.
+
+**Blockers:** None. Phase 4 (4.1–4.9) is functionally complete.

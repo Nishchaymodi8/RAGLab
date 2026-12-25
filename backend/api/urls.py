@@ -37,45 +37,22 @@ urlpatterns = [
     EvaluationCaseListCreateView.as_view(),
     name="evaluation-cases",
 ),
-path(
-    "evaluation-configurations/",
-    RunConfigurationListCreateView.as_view(),
-    name="evaluation-configurations",
-),
-path(
-    "evaluation-runs/",
-    EvaluationRunListCreateView.as_view(),
-    name="evaluation-runs",
-),
-path(
-    "evaluation-runs/<int:pk>/execute/",
-    EvaluationRunExecuteView.as_view(),
-    name="evaluation-run-execute",
-),
-path(
-    "evaluation-runs/<int:pk>/",
-    EvaluationRunDetailView.as_view(),
-    name="evaluation-run-detail",
-),
-path(
-    "evaluation-comparisons/",
-    EvaluationComparisonView.as_view(),
-    name="evaluation-comparisons",
-),
-path(
-    "ai-insights/",
-    AIInsightsView.as_view(),
-    name="ai-insights",
-),
-path(
-    "test-lab/",
-    TestLabView.as_view(),
-    name="test-lab",
-),
-path(
-    "documents/<int:pk>/chunks/",
-    DocumentChunkListView.as_view(),
-    name="document-chunks",
-),
+    path(
+        "evaluation-runs/",
+        EvaluationRunListCreateView.as_view(),
+        name="evaluation-run-list-create",
+    ),
+    path(
+        "evaluation-runs/compare/",
+        EvaluationRunComparisonView.as_view(),
+        name="evaluation-run-comparison",
+    ),
+    path(
+        "evaluation-runs/<int:pk>/",
+        EvaluationRunDetailView.as_view(),
+        name="evaluation-run-detail",
+    ),
+    path("test-lab/", TestLabView.as_view(), name="test-lab"),
+    path("documents/<int:pk>/chunks/", DocumentChunkListView.as_view(), name="document-chunks"),
+    path("ai-insights/", AIInsightsView.as_view(), name="ai-insights")
 ]
-

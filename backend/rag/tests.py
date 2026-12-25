@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import TestCase
 from rest_framework import status
@@ -350,6 +351,10 @@ class MetricResultModelTests(TestCase):
         self.assertEqual(metric.value, 0.8)
 
 class DatasetAPITests(APITestCase):
+
+    def setUp(self):
+        user = get_user_model().objects.create_user(username="dataset-tester")
+        self.client.force_authenticate(user=user)
 
     def test_create_dataset(self):
         data = {
