@@ -51,6 +51,12 @@ from rag.models import (
 from api.services.ai_insights_service import run_ai_insights
 from api.services.test_lab_service import run_single_test
 
+from api.services.answer_reliability_calibration_service import (
+    run_dataset_calibration,
+)
+from api.services.answer_reliability_calibration_service import (
+    run_dataset_calibration,
+)
 
 def health_check(request):
     return JsonResponse({
@@ -710,5 +716,93 @@ class AIInsightsView(APIView):
                     "detail": "AI Insights generation failed.",
                     "error": str(error),
                 },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+class AnswerReliabilityCalibrationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        dataset_id = request.data.get("dataset_id")
+        top_k = request.data.get("top_k", 5)
+
+        if not dataset_id:
+            return Response(
+                {"detail": "dataset_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            dataset_id = int(dataset_id)
+            top_k = int(top_k)
+
+            if dataset_id <= 0 or not 1 <= top_k <= 50:
+                raise ValueError
+
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "Invalid dataset_id or top_k."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        dataset = get_object_or_404(
+            Dataset,
+            pk=dataset_id,
+        )
+
+        try:
+            result = run_dataset_calibration(
+                dataset=dataset,
+                top_k=top_k,
+            )
+
+            return Response(result, status=status.HTTP_200_OK)
+
+        except Exception as error:
+            return Response(
+                {
+                    "detail": "Calibration failed.",
+                    "error": str(error),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+class AnswerReliabilityCalibrationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        dataset_id = request.data.get("dataset_id")
+        top_k = request.data.get("top_k", 5)
+
+        if not dataset_id:
+            return Response(
+                {"detail": "dataset_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            top_k = int(top_k)
+
+            if top_k < 1:
+                raise ValueError
+
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "top_k must be a positive integer."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        dataset = get_object_or_404(Dataset, pk=dataset_id)
+
+        try:
+            result = run_dataset_calibration(
+                dataset=dataset,
+                top_k=top_k,
+            )
+            return Response(result, status=status.HTTP_200_OK)
+
+        except Exception:
+            return Response(
+                {"detail": "Calibration could not be completed."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

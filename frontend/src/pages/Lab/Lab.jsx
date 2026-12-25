@@ -42,6 +42,9 @@ function Lab() {
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState("");
   const [datasetLexicalEngine, setDatasetLexicalEngine] = useState("bm25");
+  const [calibrationResults, setCalibrationResults] = useState(null);
+  const [calibrationLoading, setCalibrationLoading] = useState(false);
+  const [calibrationError, setCalibrationError] = useState("");
 
   useEffect(() => {
     const fetchLabData = async () => {
@@ -197,6 +200,41 @@ function Lab() {
       setDatasetError(err.message || "Dataset evaluation failed.");
     } finally {
       setDatasetLoading(false);
+    }
+  };
+
+  const handleRunCalibration = async () => {
+    if (!selectedDataset) {
+      setCalibrationError("Please select a dataset.");
+      return;
+    }
+
+    try {
+      setCalibrationLoading(true);
+      setCalibrationError("");
+      setCalibrationResults(null);
+
+      const response = await authenticatedFetch("/calibration/", {
+        method: "POST",
+        body: JSON.stringify({
+          dataset_id: Number(selectedDataset),
+          top_k: Number(datasetTopK),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Calibration failed.");
+      }
+
+      setCalibrationResults(data);
+    } catch (err) {
+      setCalibrationError(
+        err.message || "Unable to run calibration."
+      );
+    } finally {
+      setCalibrationLoading(false);
     }
   };
 
@@ -925,6 +963,130 @@ function Lab() {
               ? "Running Evaluation..."
               : "Run Dataset Evaluation"}
           </button>
+          <div className="lab-calibration-action">
+  <div>
+    <span className="lab-section-label">
+      RELIABILITY ENGINE
+    </span>
+    <h3>Multi-Strategy Calibration</h3>
+    <p>
+      Evaluate all four retrieval methods against labelled
+      evaluation cases to study answer and abstention reliability.
+    </p>
+  </div>
+
+  <button
+    className="lab-primary-button"
+    onClick={handleRunCalibration}
+    disabled={!selectedDataset || calibrationLoading}
+  >
+    {calibrationLoading
+      ? "Running Calibration..."
+      : "Run Reliability Calibration"}
+  </button>
+</div>
+
+{calibrationError && (
+  <div className="lab-error">
+    {calibrationError}
+  </div>
+)}
+{calibrationLoading && (
+  <div className="lab-test-loading">
+    <div className="lab-test-loader" />
+    <h3>Calibrating reliability indicators</h3>
+    <p>
+      Running four retrieval strategies across the selected
+      evaluation dataset. This may take some time.
+    </p>
+  </div>
+)}
+
+{calibrationResults && !calibrationLoading && (
+  <section className="lab-panel lab-calibration-results">
+    <div className="lab-panel-header">
+      <div>
+        <span className="lab-section-label">
+          RELIABILITY CALIBRATION
+        </span>
+        <h2>{calibrationResults.dataset_name}</h2>
+        <p>
+          {calibrationResults.total_evaluation_cases} cases evaluated
+        </p>
+      </div>
+    </div>
+
+    <div className="lab-test-results-grid">
+      {Object.entries(calibrationResults.methods || {}).map(
+        ([method, result]) => {
+          const performance = result.decision_performance;
+          const metrics = result.average_metrics;
+
+          return (
+            <article className="lab-panel lab-method-card" key={method}>
+              <h3>{method}</h3>
+
+              <div className="lab-metric-grid">
+                <div className="lab-metric-item">
+                  <span>Decision Accuracy</span>
+                  <strong>
+                    {formatMetric(performance.decision_accuracy)}
+                  </strong>
+                </div>
+
+                <div className="lab-metric-item">
+                  <span>False Answers</span>
+                  <strong>{performance.false_answers}</strong>
+                </div>
+
+                <div className="lab-metric-item">
+                  <span>False Abstentions</span>
+                  <strong>{performance.false_abstentions}</strong>
+                </div>
+
+                <div className="lab-metric-item">
+                  <span>Correct Abstentions</span>
+                  <strong>{performance.correct_abstentions}</strong>
+                </div>
+
+                <div className="lab-metric-item">
+                  <span>Abstention Precision</span>
+                  <strong>
+                    {formatMetric(performance.abstention_precision)}
+                  </strong>
+                </div>
+
+                <div className="lab-metric-item">
+                  <span>Abstention Recall</span>
+                  <strong>
+                    {formatMetric(performance.abstention_recall)}
+                  </strong>
+                </div>
+
+                {Object.entries(metrics || {}).map(([key, value]) => (
+                  <div className="lab-metric-item" key={key}>
+                    <span>{formatComparisonLabel(key)}</span>
+                    <strong>{formatMetric(value)}</strong>
+                  </div>
+                ))}
+              </div>
+            </article>
+          );
+        }
+      )}
+    </div>
+
+    <div className="lab-test-disclaimer">
+      <strong>Calibration interpretation</strong>
+      <p>
+        These measurements evaluate behaviour against labelled
+        examples. Similarity and token overlap are proxies, not
+        proof of factual correctness. No reliability threshold
+        or answer-selection decision has been established yet.
+      </p>
+    </div>
+  </section>
+)}
         </div>
 
         {datasetLoading && (

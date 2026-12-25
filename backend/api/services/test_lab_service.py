@@ -10,6 +10,10 @@ from api.services.answer_metrics_service import (
     calculate_answer_correctness,
     calculate_context_support,
 )
+from api.services.answer_reliability_service import (
+    is_abstained,
+    evaluate_selection_decision,
+)
 
 
 TEST_METHODS = [
@@ -212,6 +216,15 @@ def run_single_test(
                 "text": chunk.text,
             })
 
+        decision_evaluation = None
+
+        if evaluation_case:
+            decision_evaluation = evaluate_selection_decision(
+                evaluation_case=evaluation_case,
+                selected_answer=answer,
+                abstained=is_abstained(answer),
+            )
+
         results.append({
             "method": method["name"],
             "answer": answer,
@@ -223,6 +236,7 @@ def run_single_test(
             ),
             "retrieved_count": len(passages),
             "metrics": metrics,
+            "decision_evaluation": decision_evaluation,
             "passages": retrieved_passages,
         })
 
