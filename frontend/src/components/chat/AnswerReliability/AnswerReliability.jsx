@@ -4,9 +4,11 @@ import "./AnswerReliability.css";
 function AnswerReliability({ loading = false, reliability = null }) {
   const status = loading
     ? "ANALYZING"
-    : reliability
-      ? "ANALYSIS COMPLETE"
-      : "STANDBY";
+    : reliability?.abstained
+      ? "REFUSED"
+      : reliability
+        ? "ANALYSIS COMPLETE"
+        : "STANDBY";
 
   return (
     <aside className="reliability-panel">
@@ -35,9 +37,11 @@ function AnswerReliability({ loading = false, reliability = null }) {
             : "--"}
         </span>
         <span className="score-label">
-          {reliability
-            ? "ESTIMATED RELIABILITY"
-            : "AWAITING ASSESSMENT"}
+          {reliability?.abstained
+            ? "ALL CANDIDATES UNRELIABLE"
+            : reliability
+              ? "ESTIMATED RELIABILITY"
+              : "AWAITING ASSESSMENT"}
         </span>
       </div>
 

@@ -50,10 +50,8 @@ from rag.models import (
 
 from api.services.ai_insights_service import run_ai_insights
 from api.services.test_lab_service import run_single_test
+from api.services.answer_selection_service import run_reliable_rag
 
-from api.services.answer_reliability_calibration_service import (
-    run_dataset_calibration,
-)
 from api.services.answer_reliability_calibration_service import (
     run_dataset_calibration,
 )
@@ -344,6 +342,7 @@ class RetrievalView(APIView):
 def rag_view(request):
     query = request.data.get("query", "").strip()
     top_k = request.data.get("top_k", 5)
+    mode = request.data.get("mode", "reliable")  # default to 4-method pipeline
     strategy = request.data.get("strategy", "semantic")
     rerank = request.data.get("rerank", False)
 
@@ -362,12 +361,20 @@ def rag_view(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        result = run_rag(
-            query,
+        if mode == "single":
+            result = run_rag(
+                query,
+                top_k=top_k,
+                strategy=strategy,
+                rerank=rerank,
+            )
+            return Response(result)
+
+        result = run_reliable_rag(
+            query=query,
             top_k=top_k,
-            strategy=strategy,
-            rerank=rerank,
         )
+        result["answer"] = result["selected_answer"]
 
         return Response(result)
 
@@ -764,45 +771,5 @@ class AnswerReliabilityCalibrationView(APIView):
                     "detail": "Calibration failed.",
                     "error": str(error),
                 },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
-class AnswerReliabilityCalibrationView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        dataset_id = request.data.get("dataset_id")
-        top_k = request.data.get("top_k", 5)
-
-        if not dataset_id:
-            return Response(
-                {"detail": "dataset_id is required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            top_k = int(top_k)
-
-            if top_k < 1:
-                raise ValueError
-
-        except (TypeError, ValueError):
-            return Response(
-                {"detail": "top_k must be a positive integer."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        dataset = get_object_or_404(Dataset, pk=dataset_id)
-
-        try:
-            result = run_dataset_calibration(
-                dataset=dataset,
-                top_k=top_k,
-            )
-            return Response(result, status=status.HTTP_200_OK)
-
-        except Exception:
-            return Response(
-                {"detail": "Calibration could not be completed."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
