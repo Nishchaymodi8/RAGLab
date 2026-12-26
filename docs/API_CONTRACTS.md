@@ -155,3 +155,90 @@ passages, and failure diagnoses when available. A missing run returns
 The current background worker is an in-process, single-worker executor. A
 server restart can interrupt queued work; this lightweight approach avoids
 adding queue infrastructure during the current development phase.
+
+## Query RAG (Multi-Strategy Reliable Selection)
+
+`POST /api/rag/`
+
+Requires an authenticated user. Runs all four retrieval strategies (`Semantic`, `BM25`, `PostgreSQL FTS`, `Hybrid + Reranking`), scores each candidate answer, rejects unreliable candidates, and either selects the highest-scoring reliable answer or abstains if all candidates fail.
+
+Request body:
+
+```json
+{
+  "query": "Who is Krishna?",
+  "top_k": 5,
+  "mode": "reliable"
+}
+
+query (string, required): User question.
+
+top_k (integer, optional, default 5): Number of chunks to retrieve per strategy. Must be greater than 0.
+
+mode (string, optional, default "reliable"): Set to "reliable" for the four-method selection and abstention pipeline, or "single" to fall back to a single retrieval strategy (strategy and rerank apply only in "single" mode).
+
+Response (200 OK — answered):
+{
+  "query": "Who is Krishna?",
+  "abstained": false,
+  "status": "answered",
+  "selected_method": "Hybrid + Reranking",
+  "selected_answer": "...",
+  "answer": "...",
+  "selected_score": 0.78,
+  "sources": [
+    {
+      "chunk_id": 42,
+      "document": "English_Mahabharat.txt",
+      "rank": 1,
+      "score": 0.85,
+      "text": "..."
+    }
+  ],
+  "failure_summary": null,
+  "cross_method_consistency": {
+    "average_similarity": 0.81,
+    "comparisons": []
+  },
+  "candidates": [
+    {
+      "method": "Hybrid + Reranking",
+      "answer": "...",
+      "has_retrieved_context": true,
+      "answer_relevance": 0.79,
+      "context_support": 0.82,
+      "peer_consistency": 0.81,
+      "composite_score": 0.78,
+      "is_reliable": true,
+      "failure_reasons": []
+    }
+  ]
+}
+When all four candidates fail reliability checks, status is "refused", abstained is true, selected_method is null, selected_score is 0.0, sources is [], failure_summary is "all_candidates_unreliable", and answer / selected_answer returns "I could not find the answer in the provided documents.".
+
+Empty queries or invalid top_k values return 400 Bad Request
+
+## POST /api/calibration/ (confirm exact route in backend/api/urls.py)
+
+Requires an authenticated user. Executes all four retrieval strategies across every evaluation case in a dataset to measure per-method reliability indicators, decision performance, and end-to-end selection pipeline performance.
+
+Request body:
+{
+  "dataset_id": 1,
+  "top_k": 5
+}
+dataset_id (integer, required): ID of the target Dataset.
+
+top_k (integer, optional, default 5): Number of chunks to retrieve per strategy (1 to 50).
+
+Response (200 OK):
+
+dataset_id, dataset_name, total_evaluation_cases
+
+methods: Per-method decision_performance (decision_accuracy, correct_answers, correct_abstentions, false_answers, false_abstentions, abstention_precision, abstention_recall) and average_metrics (answer_relevance, context_support, and reference metrics when expected answers exist).
+
+pipeline_performance: Same decision-performance summary evaluated on the final answer selected (or refused) by select_best_answer().
+
+case_results: Per-case breakdown of all four candidates and the pipeline decision.
+
+Invalid dataset_id or top_k returns 400 Bad Request. A missing dataset returns 404 Not Found.

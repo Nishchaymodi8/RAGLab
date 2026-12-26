@@ -1,8 +1,9 @@
-
 from collections import defaultdict
 from statistics import mean
 
 from api.services.rag_service import run_all_candidates
+from api.services.answer_selection_service import select_best_answer
+from api.services.answer_reliability_service import evaluate_selection_decision
 
 from api.services.answer_reliability_service import (
     evaluate_candidates_for_case,
@@ -40,6 +41,7 @@ def run_dataset_calibration(dataset, top_k=5):
     )
 
     case_results = []
+    pipeline_decisions=[]
 
     method_decisions = defaultdict(list)
     method_metrics = defaultdict(
@@ -75,6 +77,22 @@ def run_dataset_calibration(dataset, top_k=5):
             )
 
         case_results.append(evaluation)
+        pipeline_result = select_best_answer(
+            query=evaluation_case.question,
+            candidates=candidates,
+            consistency=candidate_run["comparison"].get("cross_method_consistency"),
+        )
+
+        pipeline_decision = evaluate_selection_decision(
+            evaluation_case=evaluation_case,
+            selected_answer=pipeline_result["selected_answer"],
+            abstained=pipeline_result["abstained"],
+        )
+
+        evaluation["pipeline_decision"] = pipeline_decision
+        evaluation["pipeline_selected_method"] = pipeline_result["selected_method"]
+        evaluation["pipeline_abstained"] = pipeline_result["abstained"]
+        pipeline_decisions.append(pipeline_decision)
 
         # Collect results separately for each method.
         for result in evaluation["results"]:
@@ -128,4 +146,5 @@ def run_dataset_calibration(dataset, top_k=5):
         "total_evaluation_cases": len(case_results),
         "methods": method_summaries,
         "case_results": case_results,
+        "pipeline_performance": calculate_selection_performance(pipeline_decisions)
     }

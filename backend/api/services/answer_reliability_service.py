@@ -62,9 +62,9 @@ def calculate_candidate_indicators(query, answer, retrieved_chunks):
     )
 
     return {
-        "answer_relevance": None,
-        "context_support": None,
-        "is_abstained": True,
+        "answer_relevance": answer_relevance,
+        "context_support": context_support,
+        "is_abstained": False,
         "has_retrieved_context": bool(retrieved_chunks),
     }
 

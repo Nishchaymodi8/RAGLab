@@ -88,6 +88,26 @@ onReliabilityUpdate?.(null);
         ...previous,
         assistantMessage,
       ]);
+      const winner = (data.candidates || []).find(
+        (c) => c.method === data.selected_method
+      );
+
+      const toPct = (val) =>
+        val != null ? `${Math.round(val * 100)}%` : "--";
+
+      onReliabilityUpdate?.({
+        abstained: Boolean(data.abstained),
+        score:
+          data.selected_score != null
+            ? Math.round(data.selected_score * 100)
+            : 0,
+        retrieval: toPct(winner?.answer_relevance),
+        support: toPct(winner?.context_support),
+        consistency: toPct(winner?.peer_consistency),
+        explanation: data.abstained
+          ? "All four retrieval strategies failed reliability checks, so the system abstained."
+          : `Selected ${data.selected_method} as the most reliable candidate across all four strategies.`,
+      });
     } catch (error) {
       console.error("RAG error:", error);
       setError(error.message || "Something went wrong.");
