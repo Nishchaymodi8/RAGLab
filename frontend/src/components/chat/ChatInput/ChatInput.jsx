@@ -3,7 +3,12 @@ import { useState, useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import "./ChatInput.css";
 
-function ChatInput({ onSearch, suggestedPrompt }) {
+function ChatInput({
+  onSearch,
+  suggestedPrompt,
+  onLoadingChange,
+  onReliabilityUpdate,
+}) {
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -35,6 +40,8 @@ function ChatInput({ onSearch, suggestedPrompt }) {
 
     setMessage("");
     setLoading(true);
+    onLoadingChange?.(true);
+onReliabilityUpdate?.(null);
     setError("");
 
     try {
@@ -81,12 +88,33 @@ function ChatInput({ onSearch, suggestedPrompt }) {
         ...previous,
         assistantMessage,
       ]);
+      const winner = (data.candidates || []).find(
+        (c) => c.method === data.selected_method
+      );
+
+      const toPct = (val) =>
+        val != null ? `${Math.round(val * 100)}%` : "--";
+
+      onReliabilityUpdate?.({
+        abstained: Boolean(data.abstained),
+        score:
+          data.selected_score != null
+            ? Math.round(data.selected_score * 100)
+            : 0,
+        retrieval: toPct(winner?.answer_relevance),
+        support: toPct(winner?.context_support),
+        consistency: toPct(winner?.peer_consistency),
+        explanation: data.abstained
+          ? "All four retrieval strategies failed reliability checks, so the system abstained."
+          : `Selected ${data.selected_method} as the most reliable candidate across all four strategies.`,
+      });
     } catch (error) {
       console.error("RAG error:", error);
       setError(error.message || "Something went wrong.");
-    } finally {
-      setLoading(false);
-    }
+    }finally {
+  setLoading(false);
+  onLoadingChange?.(false);
+}
   };
 
   const handleKeyDown = (event) => {
